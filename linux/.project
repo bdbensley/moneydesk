@@ -1,0 +1,10 @@
+# Gambas Project File 3.0
+Title=MoneyDesk
+Startup=FMain
+Version=1.0.1
+Component=gb.gui
+Component=gb.form
+Component=gb.db
+Component=gb.db.sqlite3
+Description="MoneyDesk - offline personal finance: accounts, register, splits, transfers, scheduled bills, budgets, reports, reconcile, CSV/QIF/OFX import. Your money, on your desktop, not in someone else's cloud."
+Authors="Brett Bensley and Mark Bensley"

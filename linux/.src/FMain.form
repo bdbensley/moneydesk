@@ -1,0 +1,770 @@
+# Gambas Form File 3.0
+
+{ Form Form
+  MoveScaled(0,0,216,142)
+  Text = ("MoneyDesk")
+  Arrangement = Arrange.Vertical
+  Spacing = True
+  Padding = 4
+  { mnuFile Menu
+    Text = ("&File")
+    { mnuOpenDb Menu
+      Text = ("&Open another database...")
+    }
+    { mnuBackup Menu
+      Text = ("&Back up database now")
+    }
+    { mnuSep1 Menu
+      Text = ("-")
+    }
+    { mnuExit Menu
+      Text = ("E&xit")
+      Shortcut = "Ctrl+Q"
+    }
+  }
+  { mnuHelp Menu
+    Text = ("&Help")
+    { mnuAbout Menu
+      Text = ("&About MoneyDesk")
+    }
+  }
+  { tabs TabStrip
+    MoveScaled(0,0,208,128)
+    Expand = True
+    Arrangement = Arrange.Fill
+    Count = 8
+    Index = 0
+    Text = ("Home")
+    { tabHome VBox
+      MoveScaled(0,0,208,112)
+      Expand = True
+      Spacing = True
+      Padding = 4
+      { lblHomeTitle Label
+        MoveScaled(0,0,30,5)
+        Text = ("Accounts")
+      }
+      { tvHomeAccounts TableView
+        MoveScaled(0,0,200,44)
+        Expand = True
+        Header = True
+      }
+      { lblNetWorth Label
+        MoveScaled(0,0,80,5)
+        Text = ("Net worth:")
+      }
+      { lblForecast Label
+        MoveScaled(0,0,110,5)
+        Text = ("Forecast:")
+      }
+      { lblDueTitle Label
+        MoveScaled(0,0,70,5)
+        Text = ("Due in the next 7 days (overdue flagged):")
+      }
+      { tvHomeDue TableView
+        MoveScaled(0,0,200,30)
+        Expand = True
+        Header = True
+      }
+      { hbxHomeBtns HBox
+        MoveScaled(0,0,200,6)
+        Spacing = True
+        { btnHomeRefresh Button
+          MoveScaled(0,0,18,6)
+          Text = ("Refresh")
+        }
+        { btnHomeBackup Button
+          MoveScaled(0,0,20,6)
+          Text = ("Back up now")
+        }
+        { panHomeSpacer Panel
+          MoveScaled(0,0,10,5)
+          Expand = True
+        }
+        { lblHomeHint Label
+          MoveScaled(0,0,90,5)
+          Text = ("Your money, on your desktop - not in someone else's cloud.")
+        }
+      }
+    }
+    Index = 1
+    Text = ("Register")
+    { tabRegister VBox
+      MoveScaled(0,0,208,112)
+      Expand = True
+      Spacing = True
+      Padding = 4
+      { hbxRegTop HBox
+        MoveScaled(0,0,200,6)
+        Spacing = True
+        { lblRegAccount Label
+          MoveScaled(0,0,14,5)
+          Text = ("Account:")
+        }
+        { cmbRegAccount ComboBox
+          MoveScaled(0,0,34,5)
+          ReadOnly = True
+        }
+        { lblRegBalance Label
+          MoveScaled(0,0,36,5)
+          Text = ("Balance:")
+        }
+        { lblRegSearch Label
+          MoveScaled(0,0,12,5)
+          Text = ("Search:")
+        }
+        { txtRegSearch TextBox
+          MoveScaled(0,0,26,5)
+        }
+        { btnRegSearch Button
+          MoveScaled(0,0,16,6)
+          Text = ("Search")
+        }
+        { btnRegClearSearch Button
+          MoveScaled(0,0,14,6)
+          Text = ("Clear")
+        }
+      }
+      { tvRegister TableView
+        MoveScaled(0,0,200,58)
+        Expand = True
+        Header = True
+      }
+      { hbxEntry1 HBox
+        MoveScaled(0,0,200,6)
+        Spacing = True
+        { lblTxnDate Label
+          MoveScaled(0,0,9,5)
+          Text = ("Date:")
+        }
+        { txtTxnDate TextBox
+          MoveScaled(0,0,16,5)
+        }
+        { lblTxnPayee Label
+          MoveScaled(0,0,11,5)
+          Text = ("Payee:")
+        }
+        { txtTxnPayee TextBox
+          MoveScaled(0,0,34,5)
+          Expand = True
+        }
+        { lblTxnCategory Label
+          MoveScaled(0,0,15,5)
+          Text = ("Category:")
+        }
+        { cmbTxnCategory ComboBox
+          MoveScaled(0,0,36,5)
+          ReadOnly = True
+        }
+        { lblTxnAmount Label
+          MoveScaled(0,0,13,5)
+          Text = ("Amount:")
+        }
+        { txtTxnAmount TextBox
+          MoveScaled(0,0,18,5)
+        }
+      }
+      { hbxEntry2 HBox
+        MoveScaled(0,0,200,6)
+        Spacing = True
+        { lblTxnMemo Label
+          MoveScaled(0,0,10,5)
+          Text = ("Memo:")
+        }
+        { txtTxnMemo TextBox
+          MoveScaled(0,0,40,5)
+          Expand = True
+        }
+        { lblTxnCheck Label
+          MoveScaled(0,0,13,5)
+          Text = ("Check #:")
+        }
+        { txtTxnCheck TextBox
+          MoveScaled(0,0,14,5)
+        }
+        { lblTxnStatus Label
+          MoveScaled(0,0,12,5)
+          Text = ("Status:")
+        }
+        { cmbTxnStatus ComboBox
+          MoveScaled(0,0,20,5)
+          ReadOnly = True
+        }
+        { chkTransferMode CheckBox
+          MoveScaled(0,0,20,5)
+          Text = ("Transfer to:")
+        }
+        { cmbTransferTo ComboBox
+          MoveScaled(0,0,32,5)
+          ReadOnly = True
+        }
+      }
+      { hbxSplits HBox
+        MoveScaled(0,0,200,6)
+        Spacing = True
+        { lblSplits Label
+          MoveScaled(0,0,11,5)
+          Text = ("Splits:")
+        }
+        { txtSplits TextBox
+          MoveScaled(0,0,70,5)
+          Expand = True
+        }
+        { lblSplitHint Label
+          MoveScaled(0,0,95,5)
+          Text = ("e.g. Food:Groceries=-61.42; Shopping=-25.00 (must add up to Amount)")
+        }
+      }
+      { hbxRegBtns HBox
+        MoveScaled(0,0,200,6)
+        Spacing = True
+        { btnTxnNew Button
+          MoveScaled(0,0,14,6)
+          Text = ("New")
+        }
+        { btnTxnSave Button
+          MoveScaled(0,0,14,6)
+          Text = ("Save")
+        }
+        { btnTxnDelete Button
+          MoveScaled(0,0,16,6)
+          Text = ("Delete")
+        }
+        { btnToggleCleared Button
+          MoveScaled(0,0,26,6)
+          Text = ("Toggle cleared")
+        }
+        { btnReconcile Button
+          MoveScaled(0,0,22,6)
+          Text = ("Reconcile...")
+        }
+        { panRegSpacer Panel
+          MoveScaled(0,0,10,5)
+          Expand = True
+        }
+        { lblRegHint Label
+          MoveScaled(0,0,80,5)
+          Text = ("Amount: negative = money out. Click a row to edit it.")
+        }
+      }
+    }
+    Index = 2
+    Text = ("Scheduled")
+    { tabScheduled VBox
+      MoveScaled(0,0,208,112)
+      Expand = True
+      Spacing = True
+      Padding = 4
+      { tvScheduled TableView
+        MoveScaled(0,0,200,56)
+        Expand = True
+        Header = True
+      }
+      { hbxSched1 HBox
+        MoveScaled(0,0,200,6)
+        Spacing = True
+        { lblSchedName Label
+          MoveScaled(0,0,11,5)
+          Text = ("Name:")
+        }
+        { txtSchedName TextBox
+          MoveScaled(0,0,34,5)
+          Expand = True
+        }
+        { lblSchedAccount Label
+          MoveScaled(0,0,14,5)
+          Text = ("Account:")
+        }
+        { cmbSchedAccount ComboBox
+          MoveScaled(0,0,34,5)
+          ReadOnly = True
+        }
+        { lblSchedPayee Label
+          MoveScaled(0,0,11,5)
+          Text = ("Payee:")
+        }
+        { txtSchedPayee TextBox
+          MoveScaled(0,0,34,5)
+        }
+      }
+      { hbxSched2 HBox
+        MoveScaled(0,0,200,6)
+        Spacing = True
+        { lblSchedCategory Label
+          MoveScaled(0,0,15,5)
+          Text = ("Category:")
+        }
+        { cmbSchedCategory ComboBox
+          MoveScaled(0,0,36,5)
+          ReadOnly = True
+        }
+        { lblSchedAmount Label
+          MoveScaled(0,0,13,5)
+          Text = ("Amount:")
+        }
+        { txtSchedAmount TextBox
+          MoveScaled(0,0,18,5)
+        }
+        { lblSchedFreq Label
+          MoveScaled(0,0,11,5)
+          Text = ("Every:")
+        }
+        { cmbSchedFreq ComboBox
+          MoveScaled(0,0,22,5)
+          ReadOnly = True
+        }
+        { lblSchedNext Label
+          MoveScaled(0,0,9,5)
+          Text = ("Next:")
+        }
+        { txtSchedNext TextBox
+          MoveScaled(0,0,16,5)
+        }
+        { lblSchedEnd Label
+          MoveScaled(0,0,8,5)
+          Text = ("End:")
+        }
+        { txtSchedEnd TextBox
+          MoveScaled(0,0,16,5)
+        }
+        { chkSchedActive CheckBox
+          MoveScaled(0,0,16,5)
+          Text = ("Active")
+        }
+      }
+      { hbxSchedBtns HBox
+        MoveScaled(0,0,200,6)
+        Spacing = True
+        { btnSchedNew Button
+          MoveScaled(0,0,14,6)
+          Text = ("New")
+        }
+        { btnSchedSave Button
+          MoveScaled(0,0,14,6)
+          Text = ("Save")
+        }
+        { btnSchedDelete Button
+          MoveScaled(0,0,16,6)
+          Text = ("Delete")
+        }
+        { btnSchedEnter Button
+          MoveScaled(0,0,20,6)
+          Text = ("Enter now")
+        }
+        { btnSchedSkip Button
+          MoveScaled(0,0,20,6)
+          Text = ("Skip once")
+        }
+        { panSchedSpacer Panel
+          MoveScaled(0,0,10,5)
+          Expand = True
+        }
+        { lblSchedHint Label
+          MoveScaled(0,0,85,5)
+          Text = ("Enter posts the transaction and moves to the next date.")
+        }
+      }
+    }
+    Index = 3
+    Text = ("Budgets")
+    { tabBudgets VBox
+      MoveScaled(0,0,208,112)
+      Expand = True
+      Spacing = True
+      Padding = 4
+      { hbxBudTop HBox
+        MoveScaled(0,0,200,6)
+        Spacing = True
+        { lblBudMonth Label
+          MoveScaled(0,0,26,5)
+          Text = ("Month (YYYY-MM):")
+        }
+        { txtBudMonth TextBox
+          MoveScaled(0,0,16,5)
+        }
+        { btnBudShow Button
+          MoveScaled(0,0,14,6)
+          Text = ("Show")
+        }
+        { panBudSpacer Panel
+          MoveScaled(0,0,10,5)
+          Expand = True
+        }
+        { lblBudHint Label
+          MoveScaled(0,0,95,5)
+          Text = ("Planned vs actual. A month entry overrides the every-month default.")
+        }
+      }
+      { tvBudgets TableView
+        MoveScaled(0,0,200,72)
+        Expand = True
+        Header = True
+      }
+      { hbxBudEdit HBox
+        MoveScaled(0,0,200,6)
+        Spacing = True
+        { lblBudCategory Label
+          MoveScaled(0,0,15,5)
+          Text = ("Category:")
+        }
+        { cmbBudCategory ComboBox
+          MoveScaled(0,0,38,5)
+          ReadOnly = True
+        }
+        { lblBudAmount Label
+          MoveScaled(0,0,14,5)
+          Text = ("Planned:")
+        }
+        { txtBudAmount TextBox
+          MoveScaled(0,0,18,5)
+        }
+        { chkBudOverride CheckBox
+          MoveScaled(0,0,30,5)
+          Text = ("This month only")
+        }
+        { btnBudSet Button
+          MoveScaled(0,0,22,6)
+          Text = ("Set budget")
+        }
+        { btnBudDelete Button
+          MoveScaled(0,0,18,6)
+          Text = ("Remove")
+        }
+      }
+    }
+    Index = 4
+    Text = ("Reports")
+    { tabReports VBox
+      MoveScaled(0,0,208,112)
+      Expand = True
+      Spacing = True
+      Padding = 4
+      { hbxRepTop HBox
+        MoveScaled(0,0,200,6)
+        Spacing = True
+        { lblRepType Label
+          MoveScaled(0,0,13,5)
+          Text = ("Report:")
+        }
+        { cmbRepType ComboBox
+          MoveScaled(0,0,30,5)
+          ReadOnly = True
+        }
+        { lblRepFrom Label
+          MoveScaled(0,0,9,5)
+          Text = ("From:")
+        }
+        { txtRepFrom TextBox
+          MoveScaled(0,0,16,5)
+        }
+        { lblRepTo Label
+          MoveScaled(0,0,6,5)
+          Text = ("To:")
+        }
+        { txtRepTo TextBox
+          MoveScaled(0,0,16,5)
+        }
+        { chkRepRollup CheckBox
+          MoveScaled(0,0,30,5)
+          Text = ("Roll up to parent")
+        }
+        { btnRepRun Button
+          MoveScaled(0,0,14,6)
+          Text = ("Run")
+        }
+        { btnRepCsv Button
+          MoveScaled(0,0,24,6)
+          Text = ("Export CSV...")
+        }
+        { btnRepPrint Button
+          MoveScaled(0,0,18,6)
+          Text = ("Print...")
+        }
+      }
+      { hbxRepBody HBox
+        MoveScaled(0,0,200,90)
+        Expand = True
+        Spacing = True
+        { txtRepPreview TextArea
+          MoveScaled(0,0,120,90)
+          Expand = True
+          ReadOnly = True
+          Font = Font["Monospace,9"]
+        }
+        { drwChart DrawingArea
+          MoveScaled(0,0,76,90)
+          Cached = False
+          Border = Border.Sunken
+        }
+      }
+    }
+    Index = 5
+    Text = ("Import")
+    { tabImport VBox
+      MoveScaled(0,0,208,112)
+      Expand = True
+      Spacing = True
+      Padding = 4
+      { hbxImpTop HBox
+        MoveScaled(0,0,200,6)
+        Spacing = True
+        { lblImpAccount Label
+          MoveScaled(0,0,19,5)
+          Text = ("Import into:")
+        }
+        { cmbImpAccount ComboBox
+          MoveScaled(0,0,34,5)
+          ReadOnly = True
+        }
+        { btnImpOpen Button
+          MoveScaled(0,0,22,6)
+          Text = ("Open file...")
+        }
+        { lblImpFile Label
+          MoveScaled(0,0,80,5)
+          Text = ("CSV, QIF or OFX/QFX from your bank.")
+        }
+      }
+      { hbxImpMap HBox
+        MoveScaled(0,0,200,6)
+        Spacing = True
+        { lblMapDate Label
+          MoveScaled(0,0,15,5)
+          Text = ("Date col:")
+        }
+        { cmbMapDate ComboBox
+          MoveScaled(0,0,24,5)
+          ReadOnly = True
+        }
+        { lblMapPayee Label
+          MoveScaled(0,0,16,5)
+          Text = ("Payee col:")
+        }
+        { cmbMapPayee ComboBox
+          MoveScaled(0,0,24,5)
+          ReadOnly = True
+        }
+        { lblMapAmount Label
+          MoveScaled(0,0,18,5)
+          Text = ("Amount col:")
+        }
+        { cmbMapAmount ComboBox
+          MoveScaled(0,0,24,5)
+          ReadOnly = True
+        }
+        { lblMapDebit Label
+          MoveScaled(0,0,16,5)
+          Text = ("Debit col:")
+        }
+        { cmbMapDebit ComboBox
+          MoveScaled(0,0,24,5)
+          ReadOnly = True
+        }
+        { lblMapCredit Label
+          MoveScaled(0,0,17,5)
+          Text = ("Credit col:")
+        }
+        { cmbMapCredit ComboBox
+          MoveScaled(0,0,24,5)
+          ReadOnly = True
+        }
+        { btnImpRemap Button
+          MoveScaled(0,0,24,6)
+          Text = ("Re-read CSV")
+        }
+      }
+      { tvImport TableView
+        MoveScaled(0,0,200,66)
+        Expand = True
+        Header = True
+      }
+      { hbxImpBtns HBox
+        MoveScaled(0,0,200,6)
+        Spacing = True
+        { chkImpIncludeDups CheckBox
+          MoveScaled(0,0,34,5)
+          Text = ("Include duplicates")
+        }
+        { btnImpCommit Button
+          MoveScaled(0,0,32,6)
+          Text = ("Import these rows")
+        }
+        { panImpSpacer Panel
+          MoveScaled(0,0,10,5)
+          Expand = True
+        }
+        { lblImpHint Label
+          MoveScaled(0,0,90,5)
+          Text = ("Duplicates are flagged and skipped unless you say otherwise.")
+        }
+      }
+    }
+    Index = 6
+    Text = ("Accounts")
+    { tabAccounts VBox
+      MoveScaled(0,0,208,112)
+      Expand = True
+      Spacing = True
+      Padding = 4
+      { tvAccounts TableView
+        MoveScaled(0,0,200,58)
+        Expand = True
+        Header = True
+      }
+      { hbxAcct1 HBox
+        MoveScaled(0,0,200,6)
+        Spacing = True
+        { lblAcctName Label
+          MoveScaled(0,0,11,5)
+          Text = ("Name:")
+        }
+        { txtAcctName TextBox
+          MoveScaled(0,0,38,5)
+          Expand = True
+        }
+        { lblAcctType Label
+          MoveScaled(0,0,9,5)
+          Text = ("Type:")
+        }
+        { cmbAcctType ComboBox
+          MoveScaled(0,0,26,5)
+          ReadOnly = True
+        }
+        { lblAcctInst Label
+          MoveScaled(0,0,19,5)
+          Text = ("Institution:")
+        }
+        { txtAcctInst TextBox
+          MoveScaled(0,0,38,5)
+        }
+      }
+      { hbxAcct2 HBox
+        MoveScaled(0,0,200,6)
+        Spacing = True
+        { lblAcctOpening Label
+          MoveScaled(0,0,27,5)
+          Text = ("Opening balance:")
+        }
+        { txtAcctOpening TextBox
+          MoveScaled(0,0,20,5)
+        }
+        { lblAcctOpenDate Label
+          MoveScaled(0,0,23,5)
+          Text = ("Opening date:")
+        }
+        { txtAcctOpenDate TextBox
+          MoveScaled(0,0,16,5)
+        }
+        { chkAcctClosed CheckBox
+          MoveScaled(0,0,16,5)
+          Text = ("Closed")
+        }
+        { lblAcctNote Label
+          MoveScaled(0,0,9,5)
+          Text = ("Note:")
+        }
+        { txtAcctNote TextBox
+          MoveScaled(0,0,40,5)
+          Expand = True
+        }
+      }
+      { hbxAcctBtns HBox
+        MoveScaled(0,0,200,6)
+        Spacing = True
+        { btnAcctNew Button
+          MoveScaled(0,0,26,6)
+          Text = ("New account")
+        }
+        { btnAcctSave Button
+          MoveScaled(0,0,14,6)
+          Text = ("Save")
+        }
+        { btnAcctDelete Button
+          MoveScaled(0,0,16,6)
+          Text = ("Delete")
+        }
+        { panAcctSpacer Panel
+          MoveScaled(0,0,10,5)
+          Expand = True
+        }
+        { lblAcctHint Label
+          MoveScaled(0,0,80,5)
+          Text = ("Credit-card and loan balances owed are negative.")
+        }
+      }
+    }
+    Index = 7
+    Text = ("Categories")
+    { tabCategories VBox
+      MoveScaled(0,0,208,112)
+      Expand = True
+      Spacing = True
+      Padding = 4
+      { tvCategories TableView
+        MoveScaled(0,0,200,64)
+        Expand = True
+        Header = True
+      }
+      { hbxCat1 HBox
+        MoveScaled(0,0,200,6)
+        Spacing = True
+        { lblCatName Label
+          MoveScaled(0,0,11,5)
+          Text = ("Name:")
+        }
+        { txtCatName TextBox
+          MoveScaled(0,0,38,5)
+          Expand = True
+        }
+        { lblCatParent Label
+          MoveScaled(0,0,12,5)
+          Text = ("Parent:")
+        }
+        { cmbCatParent ComboBox
+          MoveScaled(0,0,38,5)
+          ReadOnly = True
+        }
+        { lblCatKind Label
+          MoveScaled(0,0,9,5)
+          Text = ("Kind:")
+        }
+        { cmbCatKind ComboBox
+          MoveScaled(0,0,20,5)
+          ReadOnly = True
+        }
+        { chkCatHidden CheckBox
+          MoveScaled(0,0,16,5)
+          Text = ("Hidden")
+        }
+      }
+      { hbxCatBtns HBox
+        MoveScaled(0,0,200,6)
+        Spacing = True
+        { btnCatNew Button
+          MoveScaled(0,0,28,6)
+          Text = ("New category")
+        }
+        { btnCatSave Button
+          MoveScaled(0,0,14,6)
+          Text = ("Save")
+        }
+        { btnCatDelete Button
+          MoveScaled(0,0,16,6)
+          Text = ("Delete")
+        }
+        { panCatSpacer Panel
+          MoveScaled(0,0,10,5)
+          Expand = True
+        }
+        { lblCatHint Label
+          MoveScaled(0,0,105,5)
+          Text = ("Two levels: Food:Groceries. Used categories can be hidden, not deleted.")
+        }
+      }
+    }
+  }
+  { lblStatus Label
+    MoveScaled(0,0,208,5)
+    Text = ("MoneyDesk")
+  }
+}

@@ -1,0 +1,2232 @@
+' Gambas module file
+' MoneyDesk — Copyright (c) 2026 Brett Bensley and Mark Bensley.
+' Dual-licensed under the MIT License and the Apache License, Version 2.0.
+' Logic.module - MoneyDesk core rules. GUI-free (no gb.gui
+' references), so the headless tests in tests/ exercise exactly the
+' code the window uses. Implements moneydesk-SPEC.md; the Windows
+' (VB.NET) version follows the same rules against the same file.
+'
+' Conventions: amounts are Long cents, signed (positive in,
+' negative out). Dates are ISO text YYYY-MM-DD, months YYYY-MM.
+' Rows are Collections (field name -> value) from Data.Rows.
+' Functions that can refuse return -1 (or False) and set LastError.
+
+Public LastError As String = ""
+Public ParseOk As Boolean = True
+
+Public Const ACCOUNT_TYPES As String = "checking,savings,creditcard,cash,loan,investment,other"
+Public Const FREQUENCIES As String = "weekly,biweekly,monthly,quarterly,yearly"
+
+' ------------------------------------------------------------ row access
+Public Function SV(c As Collection, sKey As String) As String
+  If c = Null Then Return ""
+  If Not c.Exist(sKey) Then Return ""
+  If IsNull(c[sKey]) Then Return ""
+  Return CStr(c[sKey])
+End
+
+Public Function IV(c As Collection, sKey As String) As Integer
+  Return CInt(LV(c, sKey))
+End
+
+Public Function LV(c As Collection, sKey As String) As Long
+  If c = Null Then Return 0
+  If Not c.Exist(sKey) Then Return 0
+  If IsNull(c[sKey]) Then Return 0
+  Return CLong(SafeVal(CStr(c[sKey])))
+End
+
+Public Function SafeVal(sText As String) As Float
+  Dim v As Variant = Val(sText)
+  If IsNull(v) Then Return 0
+  Return CFloat(v)
+End
+
+Private Function Fail(sMsg As String) As Integer
+  LastError = sMsg
+  Return -1
+End
+
+' ------------------------------------------------------------------ money
+' Parse a typed amount into cents: "12.34", "-12.34", "$1,234.56",
+' "(12.34)" (accounting negative), "12.34-", "12", "12.34 DR" /
+' "12.34 CR", decimal comma "12,34". Sets ParseOk.
+Public Function ParseMoneyCents(sText As String) As Long
+  ParseOk = True
+  Dim s As String = Trim(sText)
+  If s = "" Then
+    ParseOk = False
+    Return 0
+  Endif
+  Dim bNeg As Boolean = False
+  If Left(s, 1) = "(" And Right(s, 1) = ")" Then
+    bNeg = True
+    s = Trim(Mid(s, 2, Len(s) - 2))
+  Endif
+  ' Bank suffixes: DR = money out, CR = money in.
+  ' (Length checked first: Gambas And does not short-circuit.)
+  Dim sUp As String = Upper(s)
+  If Len(s) > 3 Then
+    Dim sBefore As String = Mid(s, Len(s) - 2, 1)
+    If Right(sUp, 3) = " DR" Or
+       (Right(sUp, 2) = "DR" And sBefore >= "0" And sBefore <= "9") Then
+      bNeg = True
+      s = Trim(Left(s, Len(s) - 2))
+    Else If Right(sUp, 3) = " CR" Or
+       (Right(sUp, 2) = "CR" And sBefore >= "0" And sBefore <= "9") Then
+      s = Trim(Left(s, Len(s) - 2))
+    Endif
+  Endif
+  If Right(s, 1) = "-" Then
+    bNeg = True
+    s = Trim(Left(s, Len(s) - 1))
+  Endif
+  If Left(s, 1) = "-" Then
+    bNeg = True
+    s = Trim(Mid(s, 2))
+  Else If Left(s, 1) = "+" Then
+    s = Trim(Mid(s, 2))
+  Endif
+  s = Replace(s, "$", "")
+  s = Replace(s, " ", "")
+  ' Decimal comma ("45,00", semicolon CSV files) versus
+  ' thousands commas ("1,234.56").
+  Dim aComma As String[] = Split(s, ",")
+  Dim bDecimalComma As Boolean = False
+  If aComma.Count = 2 And InStr(s, ".") = 0 Then
+    If Len(aComma[1]) >= 1 And Len(aComma[1]) <= 2 Then
+      bDecimalComma = True
+    Endif
+  Endif
+  If bDecimalComma Then
+    s = aComma[0] & "." & aComma[1]
+  Else
+    s = Replace(s, ",", "")
+  Endif
+  s = Trim(s)
+  If s = "" Then
+    ParseOk = False
+    Return 0
+  Endif
+  ' digits with at most one decimal point, at most 2 decimals kept
+  ' (a third decimal rounds half up).
+  Dim i As Integer, iDots As Integer = 0
+  For i = 1 To Len(s)
+    Dim ch As String = Mid(s, i, 1)
+    If ch = "." Then
+      iDots += 1
+    Else If ch < "0" Or ch > "9" Then
+      ParseOk = False
+      Return 0
+    Endif
+  Next
+  If iDots > 1 Then
+    ParseOk = False
+    Return 0
+  Endif
+  Dim aParts As String[] = Split(s, ".")
+  Dim iDollars As Long = 0
+  If aParts[0] <> "" Then iDollars = CLong(SafeVal(aParts[0]))
+  Dim iCents As Long = iDollars * 100
+  If aParts.Count > 1 Then
+    If aParts[1] <> "" Then
+      Dim sFrac As String = aParts[1]
+      If Len(sFrac) = 1 Then sFrac &= "0"
+      iCents += CLong(SafeVal(Left(sFrac, 2)))
+      If Len(sFrac) > 2 Then
+        If SafeVal(Mid(sFrac, 3, 1)) >= 5 Then iCents += 1
+      Endif
+    Endif
+  Endif
+  If bNeg Then iCents = -iCents
+  Return iCents
+End
+
+' "$1,234.56" / "-$1,234.56" / "$0.00"
+Public Function FormatMoney(iCents As Long) As String
+  Dim sSign As String = ""
+  Dim iAbs As Long = iCents
+  If iCents < 0 Then
+    sSign = "-"
+    iAbs = -iCents
+  Endif
+  Dim sDollars As String = Str(iAbs \ 100)
+  Dim sGrouped As String = ""
+  While Len(sDollars) > 3
+    sGrouped = "," & Right(sDollars, 3) & sGrouped
+    sDollars = Left(sDollars, Len(sDollars) - 3)
+  Wend
+  sGrouped = sDollars & sGrouped
+  Return sSign & "$" & sGrouped & "." & Format(iAbs Mod 100, "00")
+End
+
+' Plain "-1234.56" for entry fields and CSV.
+Public Function FormatMoneyPlain(iCents As Long) As String
+  Dim sSign As String = ""
+  Dim iAbs As Long = iCents
+  If iCents < 0 Then
+    sSign = "-"
+    iAbs = -iCents
+  Endif
+  Return sSign & Str(iAbs \ 100) & "." & Format(iAbs Mod 100, "00")
+End
+
+' ------------------------------------------------------------------ dates
+Public Function TodayIso() As String
+  Return Format(Now, "yyyy-mm-dd")
+End
+
+Public Function IsLeapYear(iYear As Integer) As Boolean
+  Return (iYear Mod 4 = 0 And iYear Mod 100 <> 0) Or (iYear Mod 400 = 0)
+End
+
+Public Function DaysInMonth(iYear As Integer, iMonth As Integer) As Integer
+  If iMonth < 1 Or iMonth > 12 Then Return 31
+  Dim aDays As Integer[] = [31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31]
+  If iMonth = 2 And IsLeapYear(iYear) Then Return 29
+  Return aDays[iMonth - 1]
+End
+
+Public Function IsIsoDate(s As String) As Boolean
+  If Len(s) <> 10 Then Return False
+  If Mid(s, 5, 1) <> "-" Or Mid(s, 8, 1) <> "-" Then Return False
+  Dim i As Integer
+  For i = 1 To 10
+    If i <> 5 And i <> 8 Then
+      Dim ch As String = Mid(s, i, 1)
+      If ch < "0" Or ch > "9" Then Return False
+    Endif
+  Next
+  Dim iM As Integer = CInt(SafeVal(Mid(s, 6, 2)))
+  Dim iD As Integer = CInt(SafeVal(Mid(s, 9, 2)))
+  If iM < 1 Or iM > 12 Then Return False
+  If iD < 1 Or iD > DaysInMonth(CInt(SafeVal(Left(s, 4))), iM) Then Return False
+  Return True
+End
+
+Public Function IsIsoMonth(s As String) As Boolean
+  If Len(s) <> 7 Or Mid(s, 5, 1) <> "-" Then Return False
+  Dim iM As Integer = CInt(SafeVal(Mid(s, 6, 2)))
+  Return iM >= 1 And iM <= 12 And SafeVal(Left(s, 4)) > 0
+End
+
+Private Function IsoOf(iYear As Integer, iMonth As Integer, iDay As Integer) As String
+  Return Format(iYear, "0000") & "-" & Format(iMonth, "00") & "-" & Format(iDay, "00")
+End
+
+' Days since civil 1970-01-01 style serial (Howard Hinnant's
+' algorithm), so day arithmetic needs no Date objects or locales.
+Private Function DateSerial(sIso As String) As Long
+  Dim y As Long = CLong(SafeVal(Left(sIso, 4)))
+  Dim m As Long = CLong(SafeVal(Mid(sIso, 6, 2)))
+  Dim d As Long = CLong(SafeVal(Mid(sIso, 9, 2)))
+  If m <= 2 Then y -= 1
+  Dim era As Long = y \ 400
+  Dim yoe As Long = y - era * 400
+  Dim mp As Long = If(m > 2, m - 3, m + 9)
+  Dim doy As Long = (153 * mp + 2) \ 5 + d - 1
+  Dim doe As Long = yoe * 365 + yoe \ 4 - yoe \ 100 + doy
+  Return era * 146097 + doe
+End
+
+Private Function IsoFromSerial(iSerial As Long) As String
+  Dim era As Long = iSerial \ 146097
+  Dim doe As Long = iSerial - era * 146097
+  Dim yoe As Long = (doe - doe \ 1460 + doe \ 36524 - doe \ 146096) \ 365
+  Dim y As Long = yoe + era * 400
+  Dim doy As Long = doe - (365 * yoe + yoe \ 4 - yoe \ 100)
+  Dim mp As Long = (5 * doy + 2) \ 153
+  Dim d As Long = doy - (153 * mp + 2) \ 5 + 1
+  Dim m As Long = If(mp < 10, mp + 3, mp - 9)
+  If m <= 2 Then y += 1
+  Return IsoOf(CInt(y), CInt(m), CInt(d))
+End
+
+Public Function AddDaysIso(sIso As String, iDays As Integer) As String
+  Return IsoFromSerial(DateSerial(sIso) + iDays)
+End
+
+' Whole days from sFrom to sTo (positive when sTo is later).
+Public Function DaysBetween(sFrom As String, sTo As String) As Long
+  Return DateSerial(sTo) - DateSerial(sFrom)
+End
+
+' Add months, clamping the day to the target month (Jan 31 + 1
+' month = Feb 28, or Feb 29 in a leap year).
+Public Function AddMonthsClamped(sIso As String, iMonths As Integer) As String
+  Dim iYear As Integer = CInt(SafeVal(Left(sIso, 4)))
+  Dim iMonth As Integer = CInt(SafeVal(Mid(sIso, 6, 2)))
+  Dim iDay As Integer = CInt(SafeVal(Mid(sIso, 9, 2)))
+  Dim iTotal As Integer = (iYear * 12 + (iMonth - 1)) + iMonths
+  Dim iNewYear As Integer = iTotal \ 12
+  Dim iNewMonth As Integer = (iTotal Mod 12) + 1
+  Dim iNewDay As Integer = Min(iDay, DaysInMonth(iNewYear, iNewMonth))
+  Return IsoOf(iNewYear, iNewMonth, iNewDay)
+End
+
+Public Function MonthOf(sIso As String) As String
+  Return Left(sIso, 7)
+End
+
+Public Function AddMonthsToMonth(sMonth As String, iMonths As Integer) As String
+  Return Left(AddMonthsClamped(sMonth & "-01", iMonths), 7)
+End
+
+Public Function MonthEndIso(sMonth As String) As String
+  Dim iYear As Integer = CInt(SafeVal(Left(sMonth, 4)))
+  Dim iMonth As Integer = CInt(SafeVal(Mid(sMonth, 6, 2)))
+  Return IsoOf(iYear, iMonth, DaysInMonth(iYear, iMonth))
+End
+
+' Accept ISO, M/D/YYYY, M-D-YYYY, M/D/YY (QIF), 1-Dec-2026,
+' Dec 1 2026, and dates with a time after them (time ignored).
+' "" if unparseable.
+Public Function ParseDateFlexible(sText As String) As String
+  Dim s As String = Trim(Replace(sText, "\"", ""))
+  If IsIsoDate(s) Then Return s
+  ' Drop a trailing time of day: "12/01/2026 12:00:00 AM".
+  Dim iColon As Integer = InStr(s, ":")
+  If iColon > 0 Then
+    Dim iSpace As Integer = RInStr(Left(s, iColon), " ")
+    If iSpace > 0 Then s = Trim(Left(s, iSpace - 1))
+    If IsIsoDate(s) Then Return s
+  Endif
+  ' Month-name forms: 1-Dec-2026, 1 Dec 2026, Dec 1, 2026.
+  Dim aMon As String[] = ["jan", "feb", "mar", "apr", "may", "jun",
+                          "jul", "aug", "sep", "oct", "nov", "dec"]
+  Dim sNorm As String = Replace(Replace(Lower(s), "-", " "), ",", " ")
+  Dim aTok As New String[]
+  Dim sTok As String
+  For Each sTok In Split(sNorm, " ")
+    If Trim(sTok) <> "" Then aTok.Add(Trim(sTok))
+  Next
+  If aTok.Count = 3 Then
+    Dim iMon As Integer = aMon.Find(Left(aTok[0], 3)) + 1
+    Dim iDay As Integer = 0, iYear As Integer = 0
+    If iMon > 0 Then
+      iDay = CInt(SafeVal(aTok[1]))
+      iYear = CInt(SafeVal(aTok[2]))
+    Else
+      iMon = aMon.Find(Left(aTok[1], 3)) + 1
+      If iMon > 0 Then
+        iDay = CInt(SafeVal(aTok[0]))
+        iYear = CInt(SafeVal(aTok[2]))
+      Endif
+    Endif
+    If iMon > 0 And iYear > 0 Then
+      If iYear < 100 Then
+        If iYear >= 70 Then iYear += 1900 Else iYear += 2000
+      Endif
+      If iDay >= 1 And iDay <= DaysInMonth(iYear, iMon) Then
+        Return IsoOf(iYear, iMon, iDay)
+      Endif
+      Return ""
+    Endif
+  Endif
+  ' OFX style YYYYMMDD possibly followed by time
+  If Len(s) >= 8 And SafeVal(Left(s, 4)) >= 1900 And
+     Mid(s, 5, 1) >= "0" And Mid(s, 5, 1) <= "9" Then
+    Dim sIso As String = Left(s, 4) & "-" & Mid(s, 5, 2) & "-" & Mid(s, 7, 2)
+    If IsIsoDate(sIso) Then Return sIso
+  Endif
+  s = Replace(s, "'", "/")   ' QIF M/D'YY
+  s = Replace(s, "-", "/")
+  Dim aParts As String[] = Split(s, "/")
+  If aParts.Count <> 3 Then Return ""
+  Dim iM As Integer = CInt(SafeVal(Trim(aParts[0])))
+  Dim iD As Integer = CInt(SafeVal(Trim(aParts[1])))
+  Dim iY As Integer = CInt(SafeVal(Trim(aParts[2])))
+  If iY < 100 Then
+    If iY >= 70 Then
+      iY += 1900
+    Else
+      iY += 2000
+    Endif
+  Endif
+  If iM < 1 Or iM > 12 Or iD < 1 Then Return ""
+  If iD > DaysInMonth(iY, iM) Then Return ""
+  Return IsoOf(iY, iM, iD)
+End
+
+' --------------------------------------------------------------- accounts
+Public Function IsLiabilityType(sAcctType As String) As Boolean
+  Return sAcctType = "creditcard" Or sAcctType = "loan"
+End
+
+Public Function ListAccounts(Optional bIncludeClosed As Boolean = True) As Variant[]
+  Dim sWhere As String = If(bIncludeClosed, "", " WHERE closed=0")
+  Return Data.Rows("SELECT * FROM accounts" & sWhere & " ORDER BY seq, name")
+End
+
+Public Function GetAccount(iId As Integer) As Collection
+  Return Data.OneRow("SELECT * FROM accounts WHERE id=" & Data.Num(iId))
+End
+
+' c: id (0 = new), name, type, institution, opening_cents,
+' opening_date, closed, note. Returns id or -1 with LastError.
+Public Function SaveAccount(c As Collection) As Integer
+  Dim sName As String = Trim(SV(c, "name"))
+  Dim sAcctType As String = Trim(SV(c, "type"))
+  If sName = "" Then Return Fail("Account name is required.")
+  If Split(ACCOUNT_TYPES, ",").Find(sAcctType) < 0 Then
+    Return Fail("Account type must be one of: " & ACCOUNT_TYPES)
+  Endif
+  Dim sOpenDate As String = Trim(SV(c, "opening_date"))
+  If sOpenDate <> "" And Not IsIsoDate(sOpenDate) Then
+    Return Fail("Opening date must be YYYY-MM-DD.")
+  Endif
+  Dim iId As Integer = IV(c, "id")
+  If iId > 0 Then
+    If GetAccount(iId) = Null Then Return Fail("Account not found.")
+    Data.Exec("UPDATE accounts SET name=" & Data.Q(sName) &
+      ", type=" & Data.Q(sAcctType) &
+      ", institution=" & Data.QN(Trim(SV(c, "institution"))) &
+      ", opening_cents=" & Data.Num(LV(c, "opening_cents")) &
+      ", opening_date=" & Data.QN(sOpenDate) &
+      ", closed=" & Data.Num(IV(c, "closed")) &
+      ", note=" & Data.QN(Trim(SV(c, "note"))) &
+      " WHERE id=" & Data.Num(iId))
+    Return iId
+  Endif
+  Dim iSeq As Integer = CInt(SafeVal(CStr(Data.Scalar(
+    "SELECT COALESCE(MAX(seq),0)+1 FROM accounts"))))
+  Data.Exec("INSERT INTO accounts (name, type, institution, opening_cents," &
+    " opening_date, closed, note, seq) VALUES (" & Data.Q(sName) & ", " &
+    Data.Q(sAcctType) & ", " & Data.QN(Trim(SV(c, "institution"))) & ", " &
+    Data.Num(LV(c, "opening_cents")) & ", " & Data.QN(sOpenDate) & ", " &
+    Data.Num(IV(c, "closed")) & ", " & Data.QN(Trim(SV(c, "note"))) & ", " &
+    Data.Num(iSeq) & ")")
+  Return Data.LastId()
+End
+
+Public Function DeleteAccount(iId As Integer) As Boolean
+  Dim iTxns As Integer = CInt(SafeVal(CStr(Data.Scalar(
+    "SELECT COUNT(*) FROM transactions WHERE account_id=" & Data.Num(iId)))))
+  If iTxns > 0 Then
+    LastError = "Account has " & Str(iTxns) &
+      " transaction(s); delete or move them first, or mark the account closed."
+    Return False
+  Endif
+  Dim iSched As Integer = CInt(SafeVal(CStr(Data.Scalar(
+    "SELECT COUNT(*) FROM scheduled WHERE account_id=" & Data.Num(iId)))))
+  If iSched > 0 Then
+    LastError = "Account has scheduled items; delete them first."
+    Return False
+  Endif
+  Data.Exec("DELETE FROM accounts WHERE id=" & Data.Num(iId))
+  Return True
+End
+
+' Balance = opening + sum of transactions. With sAsOfDate, only
+' transactions dated <= sAsOfDate count, and the opening balance counts
+' only when opening_date <= sAsOfDate (or opening_date is empty).
+Public Function AccountBalance(iAccountId As Integer, Optional sAsOfDate As String = "") As Long
+  Dim c As Collection = GetAccount(iAccountId)
+  If c = Null Then Return 0
+  Dim iBal As Long = 0
+  Dim sOpenDate As String = SV(c, "opening_date")
+  If sAsOfDate = "" Or sOpenDate = "" Or sOpenDate <= sAsOfDate Then
+    iBal = LV(c, "opening_cents")
+  Endif
+  Dim sSql As String = "SELECT COALESCE(SUM(amount_cents),0) FROM transactions" &
+    " WHERE account_id=" & Data.Num(iAccountId)
+  If sAsOfDate <> "" Then sSql &= " AND date<=" & Data.Q(sAsOfDate)
+  iBal += CLong(SafeVal(CStr(Data.Scalar(sSql))))
+  Return iBal
+End
+
+' Sum of every account balance (liabilities are negative, so this
+' is net worth). Closed accounts still count: their balance is real
+' until it is zeroed out.
+Public Function NetWorth(Optional sAsOfDate As String = "") As Long
+  Dim iTotal As Long = 0
+  Dim c As Collection
+  For Each c In ListAccounts(True)
+    iTotal += AccountBalance(IV(c, "id"), sAsOfDate)
+  Next
+  Return iTotal
+End
+
+' ------------------------------------------------------------- categories
+Public Function ListCategories(Optional bIncludeHidden As Boolean = True) As Variant[]
+  Dim sWhere As String = If(bIncludeHidden, "", " WHERE hidden=0")
+  Return Data.Rows("SELECT * FROM categories" & sWhere & " ORDER BY kind DESC, seq, name")
+End
+
+Public Function GetCategory(iId As Integer) As Collection
+  If iId <= 0 Then Return Null
+  Return Data.OneRow("SELECT * FROM categories WHERE id=" & Data.Num(iId))
+End
+
+' "Food:Groceries" for a child, "Food" for a parent, "" for none.
+Public Function CategoryDisplay(iId As Integer) As String
+  Dim c As Collection = GetCategory(iId)
+  If c = Null Then Return ""
+  Dim iParent As Integer = IV(c, "parent_id")
+  If iParent > 0 Then
+    Dim cP As Collection = GetCategory(iParent)
+    If cP <> Null Then Return SV(cP, "name") & ":" & SV(c, "name")
+  Endif
+  Return SV(c, "name")
+End
+
+' Ids of a category plus its children (for parent rollups/budgets).
+Public Function CategoryAndChildren(iId As Integer) As Integer[]
+  Dim aOut As New Integer[]
+  aOut.Add(iId)
+  Dim c As Collection
+  For Each c In Data.Rows("SELECT id FROM categories WHERE parent_id=" & Data.Num(iId))
+    aOut.Add(IV(c, "id"))
+  Next
+  Return aOut
+End
+
+' c: id (0=new), name, parent_id (0=none), kind, hidden.
+' UNIQUE(parent_id, name) is enforced here (SQLite NULL parent
+' breaks a unique index). A child's kind must match its parent's.
+Public Function SaveCategory(c As Collection) As Integer
+  Dim sName As String = Trim(SV(c, "name"))
+  Dim sKind As String = Trim(SV(c, "kind"))
+  Dim iParent As Integer = IV(c, "parent_id")
+  Dim iId As Integer = IV(c, "id")
+  If sName = "" Then Return Fail("Category name is required.")
+  If InStr(sName, ":") > 0 Then
+    Return Fail("Category names cannot contain ':' (it separates parent and child).")
+  Endif
+  If sKind <> "income" And sKind <> "expense" Then
+    Return Fail("Category kind must be income or expense.")
+  Endif
+  If iParent > 0 Then
+    Dim cP As Collection = GetCategory(iParent)
+    If cP = Null Then Return Fail("Parent category not found.")
+    If IV(cP, "parent_id") > 0 Then
+      Return Fail("Categories are two levels deep: pick a top-level parent.")
+    Endif
+    If SV(cP, "kind") <> sKind Then
+      Return Fail("A child category must have the same kind as its parent.")
+    Endif
+    If iParent = iId Then Return Fail("A category cannot be its own parent.")
+  Endif
+  Dim cDup As Collection
+  For Each cDup In ListCategories(True)
+    If IV(cDup, "id") <> iId And IV(cDup, "parent_id") = iParent And
+       Lower(SV(cDup, "name")) = Lower(sName) Then
+      Return Fail("Category '" & sName & "' already exists there.")
+    Endif
+  Next
+  If iId > 0 Then
+    If GetCategory(iId) = Null Then Return Fail("Category not found.")
+    Data.Exec("UPDATE categories SET name=" & Data.Q(sName) &
+      ", parent_id=" & Data.IN(iParent) & ", kind=" & Data.Q(sKind) &
+      ", hidden=" & Data.Num(IV(c, "hidden")) & " WHERE id=" & Data.Num(iId))
+    Return iId
+  Endif
+  Dim iSeq As Integer = CInt(SafeVal(CStr(Data.Scalar(
+    "SELECT COALESCE(MAX(seq),0)+1 FROM categories"))))
+  Data.Exec("INSERT INTO categories (name, parent_id, kind, hidden, seq) VALUES (" &
+    Data.Q(sName) & ", " & Data.IN(iParent) & ", " & Data.Q(sKind) & ", " &
+    Data.Num(IV(c, "hidden")) & ", " & Data.Num(iSeq) & ")")
+  Return Data.LastId()
+End
+
+Public Function DeleteCategory(iId As Integer) As Boolean
+  Dim iKids As Integer = CInt(SafeVal(CStr(Data.Scalar(
+    "SELECT COUNT(*) FROM categories WHERE parent_id=" & Data.Num(iId)))))
+  If iKids > 0 Then
+    LastError = "Category has subcategories; delete or move them first."
+    Return False
+  Endif
+  Dim iUsed As Integer = CInt(SafeVal(CStr(Data.Scalar(
+    "SELECT (SELECT COUNT(*) FROM transactions WHERE category_id=" & Data.Num(iId) &
+    ") + (SELECT COUNT(*) FROM splits WHERE category_id=" & Data.Num(iId) &
+    ") + (SELECT COUNT(*) FROM scheduled WHERE category_id=" & Data.Num(iId) & ")"))))
+  If iUsed > 0 Then
+    LastError = "Category is used by " & Str(iUsed) &
+      " transaction/split/scheduled item(s); hide it instead of deleting."
+    Return False
+  Endif
+  Data.Exec("DELETE FROM budgets WHERE category_id=" & Data.Num(iId))
+  Data.Exec("UPDATE payees SET last_category_id=NULL WHERE last_category_id=" & Data.Num(iId))
+  Data.Exec("DELETE FROM categories WHERE id=" & Data.Num(iId))
+  Return True
+End
+
+' Find "Parent:Child" (or plain "Name"); 0 if absent. Case-insensitive.
+Public Function CategoryIdByDisplay(sDisplay As String) As Integer
+  Dim s As String = Trim(sDisplay)
+  If s = "" Then Return 0
+  Dim aParts As String[] = Split(s, ":")
+  Dim c As Collection
+  If aParts.Count >= 2 Then
+    Dim sParent As String = Trim(aParts[0])
+    Dim sChild As String = Trim(aParts[1])
+    For Each c In ListCategories(True)
+      If IV(c, "parent_id") > 0 And Lower(SV(c, "name")) = Lower(sChild) Then
+        Dim cP As Collection = GetCategory(IV(c, "parent_id"))
+        If cP <> Null And Lower(SV(cP, "name")) = Lower(sParent) Then
+          Return IV(c, "id")
+        Endif
+      Endif
+    Next
+    Return 0
+  Endif
+  For Each c In ListCategories(True)
+    If IV(c, "parent_id") = 0 And Lower(SV(c, "name")) = Lower(s) Then
+      Return IV(c, "id")
+    Endif
+  Next
+  Return 0
+End
+
+' Find or create from a display name (import). sKind is used only
+' when creating. Returns id or -1.
+Public Function FindOrCreateCategory(sDisplay As String, sKind As String) As Integer
+  Dim iFound As Integer = CategoryIdByDisplay(sDisplay)
+  If iFound > 0 Then Return iFound
+  Dim aParts As String[] = Split(Trim(sDisplay), ":")
+  Dim c As New Collection
+  If aParts.Count >= 2 Then
+    Dim iParent As Integer = FindOrCreateCategory(Trim(aParts[0]), sKind)
+    If iParent < 0 Then Return -1
+    ' the parent may already exist with the other kind; match it
+    Dim cP As Collection = GetCategory(iParent)
+    c["name"] = Trim(aParts[1])
+    c["parent_id"] = iParent
+    c["kind"] = SV(cP, "kind")
+  Else
+    c["name"] = Trim(sDisplay)
+    c["parent_id"] = 0
+    c["kind"] = sKind
+  Endif
+  c["id"] = 0
+  c["hidden"] = 0
+  Return SaveCategory(c)
+End
+
+' ----------------------------------------------------------------- payees
+' Upsert by exact name; remember the category when one is given.
+Public Function UpsertPayee(sName As String, iCategoryId As Integer) As Integer
+  Dim s As String = Trim(sName)
+  If s = "" Then Return 0
+  Dim c As Collection = Data.OneRow(
+    "SELECT * FROM payees WHERE name=" & Data.Q(s))
+  If c <> Null Then
+    If iCategoryId > 0 Then
+      Data.Exec("UPDATE payees SET last_category_id=" & Data.Num(iCategoryId) &
+                " WHERE id=" & Data.Num(IV(c, "id")))
+    Endif
+    Return IV(c, "id")
+  Endif
+  Data.Exec("INSERT INTO payees (name, last_category_id) VALUES (" &
+            Data.Q(s) & ", " & Data.IN(iCategoryId) & ")")
+  Return Data.LastId()
+End
+
+Public Function PayeeLastCategory(sName As String) As Integer
+  Dim c As Collection = Data.OneRow(
+    "SELECT * FROM payees WHERE name=" & Data.Q(Trim(sName)))
+  If c = Null Then Return 0
+  Return IV(c, "last_category_id")
+End
+
+Public Function ListPayees() As Variant[]
+  Return Data.Rows("SELECT * FROM payees ORDER BY name")
+End
+
+' ------------------------------------------------------------ transactions
+Public Function GetTransaction(iId As Integer) As Collection
+  Return Data.OneRow("SELECT * FROM transactions WHERE id=" & Data.Num(iId))
+End
+
+Public Function GetSplits(iTxnId As Integer) As Variant[]
+  Return Data.Rows("SELECT * FROM splits WHERE transaction_id=" &
+                   Data.Num(iTxnId) & " ORDER BY id")
+End
+
+' Register rows for one account, date/id order, each with
+' running_cents (starting at the opening balance), category_display
+' and split_count added. A search text filters the rows shown but
+' the running balance stays the true balance after that transaction.
+Public Function ListRegister(iAccountId As Integer, Optional sSearch As String = "") As Variant[]
+  Dim cAcct As Collection = GetAccount(iAccountId)
+  Dim aOut As New Variant[]
+  If cAcct = Null Then Return aOut
+  Dim iRun As Long = LV(cAcct, "opening_cents")
+  Dim sNeedle As String = Lower(Trim(sSearch))
+  Dim c As Collection
+  For Each c In Data.Rows("SELECT * FROM transactions WHERE account_id=" &
+                          Data.Num(iAccountId) & " ORDER BY date, id")
+    iRun += LV(c, "amount_cents")
+    c["running_cents"] = iRun
+    If SV(c, "transfer_id") <> "" Then
+      Dim cOther As Collection = GetAccount(IV(c, "transfer_account_id"))
+      c["category_display"] = "Transfer: " &
+        If(cOther = Null, "?", SV(cOther, "name"))
+    Else
+      c["category_display"] = CategoryDisplay(IV(c, "category_id"))
+    Endif
+    Dim aSplits As Variant[] = GetSplits(IV(c, "id"))
+    c["split_count"] = aSplits.Count
+    If aSplits.Count > 0 Then
+      c["category_display"] = "Split (" & Str(aSplits.Count) & ")"
+    Endif
+    If sNeedle <> "" Then
+      Dim sHay As String = Lower(SV(c, "date") & " " & SV(c, "payee") & " " &
+        SV(c, "memo") & " " & SV(c, "check_number") & " " &
+        SV(c, "category_display") & " " & FormatMoneyPlain(LV(c, "amount_cents")))
+      If InStr(sHay, sNeedle) = 0 Then Continue
+    Endif
+    aOut.Add(c)
+  Next
+  Return aOut
+End
+
+' Save a normal (non-transfer) transaction.
+' c: id (0=new), account_id, date, payee, category_id, memo,
+' amount_cents, check_number, status.
+' aSplits: Variant[] of Collection(category_id, memo, amount_cents);
+' when non-empty the splits must sum to amount_cents and the
+' transaction's own category_id is stored NULL.
+' Returns id or -1 with LastError.
+Public Function SaveTransaction(c As Collection, Optional aSplits As Variant[] = Null) As Integer
+  Dim iId As Integer = IV(c, "id")
+  Dim iAccount As Integer = IV(c, "account_id")
+  Dim sDate As String = Trim(SV(c, "date"))
+  Dim iAmount As Long = LV(c, "amount_cents")
+  If GetAccount(iAccount) = Null Then Return Fail("Pick an account first.")
+  If Not IsIsoDate(sDate) Then Return Fail("Date must be YYYY-MM-DD.")
+  Dim sStatus As String = Trim(SV(c, "status"))
+  If sStatus <> "" And sStatus <> "C" And sStatus <> "R" Then
+    Return Fail("Status must be blank, C (cleared) or R (reconciled).")
+  Endif
+  If iId > 0 Then
+    Dim cOld As Collection = GetTransaction(iId)
+    If cOld = Null Then Return Fail("Transaction not found.")
+    If SV(cOld, "transfer_id") <> "" Then
+      Return Fail("This is one side of a transfer; edit it as a transfer.")
+    Endif
+  Endif
+  Dim bHasSplits As Boolean = False
+  If aSplits <> Null Then bHasSplits = aSplits.Count > 0
+  Dim iCategory As Integer = IV(c, "category_id")
+  If bHasSplits Then
+    Dim iSum As Long = 0
+    Dim cSp As Collection
+    For Each cSp In aSplits
+      iSum += LV(cSp, "amount_cents")
+    Next
+    If iSum <> iAmount Then
+      Return Fail("Splits add up to " & FormatMoney(iSum) &
+                  " but the transaction is " & FormatMoney(iAmount) & ".")
+    Endif
+    iCategory = 0
+  Endif
+  Dim sPayee As String = Trim(SV(c, "payee"))
+  Dim iPayeeId As Integer = UpsertPayee(sPayee, iCategory)
+  If iId > 0 Then
+    Data.Exec("UPDATE transactions SET account_id=" & Data.Num(iAccount) &
+      ", date=" & Data.Q(sDate) & ", payee_id=" & Data.IN(iPayeeId) &
+      ", payee=" & Data.QN(sPayee) & ", category_id=" & Data.IN(iCategory) &
+      ", memo=" & Data.QN(Trim(SV(c, "memo"))) &
+      ", amount_cents=" & Data.Num(iAmount) &
+      ", check_number=" & Data.QN(Trim(SV(c, "check_number"))) &
+      ", status=" & Data.Q(sStatus) & " WHERE id=" & Data.Num(iId))
+  Else
+    Data.Exec("INSERT INTO transactions (account_id, date, payee_id, payee," &
+      " category_id, memo, amount_cents, check_number, status) VALUES (" &
+      Data.Num(iAccount) & ", " & Data.Q(sDate) & ", " & Data.IN(iPayeeId) &
+      ", " & Data.QN(sPayee) & ", " & Data.IN(iCategory) & ", " &
+      Data.QN(Trim(SV(c, "memo"))) & ", " & Data.Num(iAmount) & ", " &
+      Data.QN(Trim(SV(c, "check_number"))) & ", " & Data.Q(sStatus) & ")")
+    iId = Data.LastId()
+  Endif
+  ' replace splits wholesale
+  Data.Exec("DELETE FROM splits WHERE transaction_id=" & Data.Num(iId))
+  If bHasSplits Then
+    Dim cSp2 As Collection
+    For Each cSp2 In aSplits
+      Data.Exec("INSERT INTO splits (transaction_id, category_id, memo," &
+        " amount_cents) VALUES (" & Data.Num(iId) & ", " &
+        Data.IN(IV(cSp2, "category_id")) & ", " &
+        Data.QN(Trim(SV(cSp2, "memo"))) & ", " &
+        Data.Num(LV(cSp2, "amount_cents")) & ")")
+      If sPayee <> "" And IV(cSp2, "category_id") > 0 Then
+        UpsertPayee(sPayee, IV(cSp2, "category_id"))
+      Endif
+    Next
+  Endif
+  Return iId
+End
+
+' Delete a transaction; a transfer side deletes both sides.
+Public Function DeleteTransaction(iId As Integer) As Boolean
+  Dim c As Collection = GetTransaction(iId)
+  If c = Null Then
+    LastError = "Transaction not found."
+    Return False
+  Endif
+  Dim sTransfer As String = SV(c, "transfer_id")
+  If sTransfer <> "" Then
+    Dim cSide As Collection
+    For Each cSide In Data.Rows("SELECT id FROM transactions WHERE transfer_id=" &
+                                Data.Q(sTransfer))
+      Data.Exec("DELETE FROM splits WHERE transaction_id=" & Data.Num(IV(cSide, "id")))
+      Data.Exec("DELETE FROM transactions WHERE id=" & Data.Num(IV(cSide, "id")))
+    Next
+  Else
+    Data.Exec("DELETE FROM splits WHERE transaction_id=" & Data.Num(iId))
+    Data.Exec("DELETE FROM transactions WHERE id=" & Data.Num(iId))
+  Endif
+  Return True
+End
+
+' Toggle cleared: '' -> 'C' -> ''. Reconciled rows stay reconciled.
+Public Function ToggleCleared(iId As Integer) As String
+  Dim c As Collection = GetTransaction(iId)
+  If c = Null Then Return ""
+  Dim sNew As String = SV(c, "status")
+  If sNew = "" Then
+    sNew = "C"
+  Else If sNew = "C" Then
+    sNew = ""
+  Endif
+  Data.Exec("UPDATE transactions SET status=" & Data.Q(sNew) &
+            " WHERE id=" & Data.Num(iId))
+  Return sNew
+End
+
+' --------------------------------------------------------------- transfers
+Private Function NewTransferId() As String
+  Return "T" & Format(Now, "yyyymmddhhnnss") & "-" &
+         Str(CInt(Rnd(0, 899999)) + 100000) & "-" &
+         Str(CInt(SafeVal(CStr(Data.Scalar(
+           "SELECT COALESCE(MAX(id),0)+1 FROM transactions")))))
+End
+
+' Move iCents (positive) from one account to another: two rows
+' sharing a transfer_id, opposite amounts, no category.
+' Returns the source-side transaction id or -1.
+Public Function CreateTransfer(iFromAccount As Integer, iToAccount As Integer, sDate As String, iCents As Long, sMemo As String) As Integer
+  If iFromAccount = iToAccount Then
+    Return Fail("Transfer needs two different accounts.")
+  Endif
+  If GetAccount(iFromAccount) = Null Or GetAccount(iToAccount) = Null Then
+    Return Fail("Transfer account not found.")
+  Endif
+  If Not IsIsoDate(sDate) Then Return Fail("Date must be YYYY-MM-DD.")
+  If iCents <= 0 Then Return Fail("Transfer amount must be positive.")
+  Dim sTid As String = NewTransferId()
+  Dim cFrom As Collection = GetAccount(iFromAccount)
+  Dim cTo As Collection = GetAccount(iToAccount)
+  Data.Exec("INSERT INTO transactions (account_id, date, payee, memo," &
+    " amount_cents, status, transfer_id, transfer_account_id) VALUES (" &
+    Data.Num(iFromAccount) & ", " & Data.Q(sDate) & ", " &
+    Data.Q("Transfer to " & SV(cTo, "name")) & ", " & Data.QN(Trim(sMemo)) &
+    ", " & Data.Num(-iCents) & ", '', " & Data.Q(sTid) & ", " &
+    Data.Num(iToAccount) & ")")
+  Dim iFromId As Integer = Data.LastId()
+  Data.Exec("INSERT INTO transactions (account_id, date, payee, memo," &
+    " amount_cents, status, transfer_id, transfer_account_id) VALUES (" &
+    Data.Num(iToAccount) & ", " & Data.Q(sDate) & ", " &
+    Data.Q("Transfer from " & SV(cFrom, "name")) & ", " & Data.QN(Trim(sMemo)) &
+    ", " & Data.Num(iCents) & ", '', " & Data.Q(sTid) & ", " &
+    Data.Num(iFromAccount) & ")")
+  Return iFromId
+End
+
+' Edit a transfer from either side: date, amount (positive, the
+' amount moved) and memo mirror to the other side, which keeps its
+' opposite sign. Returns the edited side's id or -1.
+Public Function EditTransfer(iTxnId As Integer, sDate As String, iCents As Long, sMemo As String) As Integer
+  Dim c As Collection = GetTransaction(iTxnId)
+  If c = Null Or SV(c, "transfer_id") = "" Then
+    Return Fail("Not a transfer transaction.")
+  Endif
+  If Not IsIsoDate(sDate) Then Return Fail("Date must be YYYY-MM-DD.")
+  If iCents <= 0 Then Return Fail("Transfer amount must be positive.")
+  ' the side that was money-out stays money-out
+  Dim iSign As Long = If(LV(c, "amount_cents") < 0, -1, 1)
+  Dim cSide As Collection
+  For Each cSide In Data.Rows("SELECT * FROM transactions WHERE transfer_id=" &
+                              Data.Q(SV(c, "transfer_id")))
+    Dim iSideSign As Long = If(IV(cSide, "id") = iTxnId, iSign, -iSign)
+    Data.Exec("UPDATE transactions SET date=" & Data.Q(sDate) &
+      ", amount_cents=" & Data.Num(iSideSign * iCents) &
+      ", memo=" & Data.QN(Trim(sMemo)) &
+      " WHERE id=" & Data.Num(IV(cSide, "id")))
+  Next
+  Return iTxnId
+End
+
+' --------------------------------------------------------------- scheduled
+Public Function ListScheduled() As Variant[]
+  Return Data.Rows("SELECT * FROM scheduled ORDER BY active DESC, next_date, name")
+End
+
+Public Function GetScheduled(iId As Integer) As Collection
+  Return Data.OneRow("SELECT * FROM scheduled WHERE id=" & Data.Num(iId))
+End
+
+' c: id (0=new), name, account_id, payee, category_id, amount_cents
+' (signed), memo, frequency, next_date, end_date, active.
+Public Function SaveScheduled(c As Collection) As Integer
+  Dim sName As String = Trim(SV(c, "name"))
+  If sName = "" Then Return Fail("Scheduled item needs a name.")
+  If GetAccount(IV(c, "account_id")) = Null Then
+    Return Fail("Pick an account for the scheduled item.")
+  Endif
+  If Split(FREQUENCIES, ",").Find(Trim(SV(c, "frequency"))) < 0 Then
+    Return Fail("Frequency must be one of: " & FREQUENCIES)
+  Endif
+  If Not IsIsoDate(Trim(SV(c, "next_date"))) Then
+    Return Fail("Next date must be YYYY-MM-DD.")
+  Endif
+  Dim sEnd As String = Trim(SV(c, "end_date"))
+  If sEnd <> "" And Not IsIsoDate(sEnd) Then
+    Return Fail("End date must be YYYY-MM-DD or blank.")
+  Endif
+  Dim iId As Integer = IV(c, "id")
+  Dim sFields As String = "name=" & Data.Q(sName) &
+    ", account_id=" & Data.Num(IV(c, "account_id")) &
+    ", payee=" & Data.QN(Trim(SV(c, "payee"))) &
+    ", category_id=" & Data.IN(IV(c, "category_id")) &
+    ", amount_cents=" & Data.Num(LV(c, "amount_cents")) &
+    ", memo=" & Data.QN(Trim(SV(c, "memo"))) &
+    ", frequency=" & Data.Q(Trim(SV(c, "frequency"))) &
+    ", next_date=" & Data.Q(Trim(SV(c, "next_date"))) &
+    ", end_date=" & Data.QN(sEnd) &
+    ", active=" & Data.Num(IV(c, "active"))
+  If iId > 0 Then
+    If GetScheduled(iId) = Null Then Return Fail("Scheduled item not found.")
+    Data.Exec("UPDATE scheduled SET " & sFields & " WHERE id=" & Data.Num(iId))
+    Return iId
+  Endif
+  Data.Exec("INSERT INTO scheduled (name, account_id, payee, category_id," &
+    " amount_cents, memo, frequency, next_date, end_date, active) VALUES (" &
+    Data.Q(sName) & ", " & Data.Num(IV(c, "account_id")) & ", " &
+    Data.QN(Trim(SV(c, "payee"))) & ", " & Data.IN(IV(c, "category_id")) &
+    ", " & Data.Num(LV(c, "amount_cents")) & ", " &
+    Data.QN(Trim(SV(c, "memo"))) & ", " & Data.Q(Trim(SV(c, "frequency"))) &
+    ", " & Data.Q(Trim(SV(c, "next_date"))) & ", " & Data.QN(sEnd) & ", " &
+    Data.Num(IV(c, "active")) & ")")
+  Return Data.LastId()
+End
+
+Public Function DeleteScheduled(iId As Integer) As Boolean
+  Data.Exec("DELETE FROM scheduled WHERE id=" & Data.Num(iId))
+  Return True
+End
+
+' Next occurrence after sDate for a frequency. Monthly/quarterly/
+' yearly clamp the day (Jan 31 monthly -> Feb 28).
+Public Function AdvanceDate(sDate As String, sFrequency As String) As String
+  Select Case sFrequency
+    Case "weekly"
+      Return AddDaysIso(sDate, 7)
+    Case "biweekly"
+      Return AddDaysIso(sDate, 14)
+    Case "monthly"
+      Return AddMonthsClamped(sDate, 1)
+    Case "quarterly"
+      Return AddMonthsClamped(sDate, 3)
+    Case "yearly"
+      Return AddMonthsClamped(sDate, 12)
+  End Select
+  Return sDate
+End
+
+' Move a scheduled item to its next occurrence; deactivates when
+' the new date passes end_date. Returns the new next_date.
+Private Function AdvanceScheduled(c As Collection) As String
+  Dim sNext As String = AdvanceDate(SV(c, "next_date"), SV(c, "frequency"))
+  Dim sEnd As String = SV(c, "end_date")
+  Dim iActive As Integer = 1
+  If sEnd <> "" And sNext > sEnd Then iActive = 0
+  Data.Exec("UPDATE scheduled SET next_date=" & Data.Q(sNext) &
+            ", active=" & Data.Num(iActive) &
+            " WHERE id=" & Data.Num(IV(c, "id")))
+  Return sNext
+End
+
+' Enter: create the transaction dated next_date, then advance.
+' Returns the new transaction id or -1.
+Public Function EnterScheduled(iId As Integer) As Integer
+  Dim c As Collection = GetScheduled(iId)
+  If c = Null Then Return Fail("Scheduled item not found.")
+  Dim cTxn As New Collection
+  cTxn["id"] = 0
+  cTxn["account_id"] = IV(c, "account_id")
+  cTxn["date"] = SV(c, "next_date")
+  cTxn["payee"] = If(SV(c, "payee") <> "", SV(c, "payee"), SV(c, "name"))
+  cTxn["category_id"] = IV(c, "category_id")
+  cTxn["memo"] = SV(c, "memo")
+  cTxn["amount_cents"] = LV(c, "amount_cents")
+  cTxn["check_number"] = ""
+  cTxn["status"] = ""
+  Dim iTxn As Integer = SaveTransaction(cTxn)
+  If iTxn < 0 Then Return -1
+  AdvanceScheduled(c)
+  Return iTxn
+End
+
+' Skip: advance only, no transaction. Returns new next_date or "".
+Public Function SkipScheduled(iId As Integer) As String
+  Dim c As Collection = GetScheduled(iId)
+  If c = Null Then
+    LastError = "Scheduled item not found."
+    Return ""
+  Endif
+  Return AdvanceScheduled(c)
+End
+
+' Due list: active items with next_date <= today+7, overdue flagged
+' (overdue=1 when next_date < today), with account_name and
+' category_display added.
+Public Function DueList(Optional sToday As String = "") As Variant[]
+  If sToday = "" Then sToday = TodayIso()
+  Dim sLimit As String = AddDaysIso(sToday, 7)
+  Dim aOut As New Variant[]
+  Dim c As Collection
+  For Each c In Data.Rows("SELECT * FROM scheduled WHERE active=1 AND" &
+                          " next_date<=" & Data.Q(sLimit) &
+                          " ORDER BY next_date, name")
+    c["overdue"] = If(SV(c, "next_date") < sToday, 1, 0)
+    Dim cAcct As Collection = GetAccount(IV(c, "account_id"))
+    c["account_name"] = If(cAcct = Null, "?", SV(cAcct, "name"))
+    c["category_display"] = CategoryDisplay(IV(c, "category_id"))
+    aOut.Add(c)
+  Next
+  Return aOut
+End
+
+' Forecast balance iDays ahead: current balance (one account, or
+' all when iAccountId=0) plus every scheduled occurrence from
+' next_date through today+iDays, expanded by frequency. Overdue
+' occurrences count (they have not been entered yet). Occurrences
+' past an item's end_date do not count.
+Public Function Forecast(iAccountId As Integer, iDays As Integer, Optional sToday As String = "") As Long
+  If sToday = "" Then sToday = TodayIso()
+  Dim sLimit As String = AddDaysIso(sToday, iDays)
+  Dim iBal As Long
+  If iAccountId > 0 Then
+    iBal = AccountBalance(iAccountId)
+  Else
+    iBal = NetWorth()
+  Endif
+  Dim sSql As String = "SELECT * FROM scheduled WHERE active=1"
+  If iAccountId > 0 Then sSql &= " AND account_id=" & Data.Num(iAccountId)
+  Dim c As Collection
+  For Each c In Data.Rows(sSql)
+    Dim sDate As String = SV(c, "next_date")
+    Dim sEnd As String = SV(c, "end_date")
+    Dim iGuard As Integer = 0
+    While sDate <= sLimit And iGuard < 10000
+      If sEnd = "" Or sDate <= sEnd Then
+        iBal += LV(c, "amount_cents")
+      Endif
+      sDate = AdvanceDate(sDate, SV(c, "frequency"))
+      iGuard += 1
+    Wend
+  Next
+  Return iBal
+End
+
+' ------------------------------------------------- category lines (shared)
+' Every non-transfer amount attributed to a category in a date
+' range: split lines where splits exist, else the transaction's own
+' category. Each line: category_id, amount_cents, date.
+Private Function CategoryLines(sFrom As String, sTo As String) As Variant[]
+  Dim aOut As New Variant[]
+  Dim c As Collection
+  For Each c In Data.Rows("SELECT * FROM transactions WHERE" &
+      " (transfer_id IS NULL OR transfer_id='') AND date>=" & Data.Q(sFrom) &
+      " AND date<=" & Data.Q(sTo) & " ORDER BY date, id")
+    Dim aSplits As Variant[] = GetSplits(IV(c, "id"))
+    If aSplits.Count > 0 Then
+      Dim cSp As Collection
+      For Each cSp In aSplits
+        Dim cLine As New Collection
+        cLine["category_id"] = IV(cSp, "category_id")
+        cLine["amount_cents"] = LV(cSp, "amount_cents")
+        cLine["date"] = SV(c, "date")
+        aOut.Add(cLine)
+      Next
+    Else
+      Dim cLine2 As New Collection
+      cLine2["category_id"] = IV(c, "category_id")
+      cLine2["amount_cents"] = LV(c, "amount_cents")
+      cLine2["date"] = SV(c, "date")
+      aOut.Add(cLine2)
+    Endif
+  Next
+  Return aOut
+End
+
+' ---------------------------------------------------------------- budgets
+' Planned amount for a category in a month: the month override if
+' one exists, else the every-month default, else 0.
+Public Function BudgetPlanned(iCategoryId As Integer, sMonth As String) As Long
+  Dim v As Variant = Data.Scalar("SELECT amount_cents FROM budgets WHERE" &
+    " category_id=" & Data.Num(iCategoryId) & " AND month=" & Data.Q(sMonth))
+  If Not IsNull(v) Then Return CLong(SafeVal(CStr(v)))
+  v = Data.Scalar("SELECT amount_cents FROM budgets WHERE" &
+    " category_id=" & Data.Num(iCategoryId) & " AND month=''")
+  If Not IsNull(v) Then Return CLong(SafeVal(CStr(v)))
+  Return 0
+End
+
+' sMonth "" = every-month default, "YYYY-MM" = that month only.
+' Amount is planned spend/income, positive.
+Public Function SetBudget(iCategoryId As Integer, sMonth As String, iCents As Long) As Boolean
+  If GetCategory(iCategoryId) = Null Then
+    LastError = "Category not found."
+    Return False
+  Endif
+  If sMonth <> "" And Not IsIsoMonth(sMonth) Then
+    LastError = "Budget month must be YYYY-MM or blank for every month."
+    Return False
+  Endif
+  Data.Exec("INSERT OR REPLACE INTO budgets (category_id, month, amount_cents)" &
+    " VALUES (" & Data.Num(iCategoryId) & ", " & Data.Q(sMonth) & ", " &
+    Data.Num(iCents) & ")")
+  Return True
+End
+
+Public Function DeleteBudget(iCategoryId As Integer, sMonth As String) As Boolean
+  Data.Exec("DELETE FROM budgets WHERE category_id=" & Data.Num(iCategoryId) &
+            " AND month=" & Data.Q(sMonth))
+  Return True
+End
+
+' Budget vs actual for one month. One row per category that has a
+' planned amount or actual activity: category_id, display, kind,
+' planned_cents, actual_cents, over_under_cents.
+' Actual expense = -(sum of negative amounts in the category incl.
+' splits and subcategories, transfers excluded); actual income =
+' sum of positive amounts. Over/under = planned - actual (expense;
+' for income it is actual - planned, positive = ahead).
+Public Function BudgetVsActual(sMonth As String) As Variant[]
+  Dim aLines As Variant[] = CategoryLines(sMonth & "-01", MonthEndIso(sMonth))
+  Dim aOut As New Variant[]
+  Dim cCat As Collection
+  For Each cCat In ListCategories(False)
+    Dim iCat As Integer = IV(cCat, "id")
+    Dim aIds As Integer[] = CategoryAndChildren(iCat)
+    Dim iActual As Long = 0
+    Dim cLine As Collection
+    For Each cLine In aLines
+      If aIds.Find(IV(cLine, "category_id")) >= 0 Then
+        Dim iAmt As Long = LV(cLine, "amount_cents")
+        If SV(cCat, "kind") = "expense" Then
+          If iAmt < 0 Then iActual += -iAmt
+        Else
+          If iAmt > 0 Then iActual += iAmt
+        Endif
+      Endif
+    Next
+    Dim iPlanned As Long = BudgetPlanned(iCat, sMonth)
+    If iPlanned = 0 And iActual = 0 Then Continue
+    Dim cRow As New Collection
+    cRow["category_id"] = iCat
+    cRow["display"] = CategoryDisplay(iCat)
+    cRow["kind"] = SV(cCat, "kind")
+    cRow["planned_cents"] = iPlanned
+    cRow["actual_cents"] = iActual
+    If SV(cCat, "kind") = "expense" Then
+      cRow["over_under_cents"] = iPlanned - iActual
+    Else
+      cRow["over_under_cents"] = iActual - iPlanned
+    Endif
+    aOut.Add(cRow)
+  Next
+  Return aOut
+End
+
+' ---------------------------------------------------------------- reports
+' Spending by category (expense categories only, splits included,
+' transfers excluded). total_cents is positive spend: -(signed sum),
+' so a refund in an expense category reduces the spend. With
+' bRollup, children fold into their parent. Sorted biggest first.
+Public Function ReportByCategory(sFrom As String, sTo As String, bRollup As Boolean) As Variant[]
+  Dim cTotals As New Collection
+  Dim cCounts As New Collection
+  Dim cLine As Collection
+  For Each cLine In CategoryLines(sFrom, sTo)
+    Dim iCat As Integer = IV(cLine, "category_id")
+    If iCat <= 0 Then Continue
+    Dim cCat As Collection = GetCategory(iCat)
+    If cCat = Null Or SV(cCat, "kind") <> "expense" Then Continue
+    If bRollup And IV(cCat, "parent_id") > 0 Then iCat = IV(cCat, "parent_id")
+    Dim sKey As String = Str(iCat)
+    If Not cTotals.Exist(sKey) Then
+      cTotals[sKey] = CLong(0)
+      cCounts[sKey] = 0
+    Endif
+    cTotals[sKey] = CLong(cTotals[sKey]) - LV(cLine, "amount_cents")
+    cCounts[sKey] = CInt(cCounts[sKey]) + 1
+  Next
+  Dim aOut As New Variant[]
+  Dim sKey2 As String
+  For Each sKey2 In cTotals.Keys
+    Dim cRow As New Collection
+    cRow["category_id"] = CInt(SafeVal(sKey2))
+    cRow["display"] = CategoryDisplay(CInt(SafeVal(sKey2)))
+    cRow["total_cents"] = CLong(cTotals[sKey2])
+    cRow["count"] = CInt(cCounts[sKey2])
+    aOut.Add(cRow)
+  Next
+  SortRowsDesc(aOut, "total_cents")
+  Return aOut
+End
+
+' Totals by payee (signed, transfers excluded), biggest absolute
+' first. Blank payee shows as "(none)".
+Public Function ReportByPayee(sFrom As String, sTo As String) As Variant[]
+  Dim cTotals As New Collection
+  Dim cCounts As New Collection
+  Dim c As Collection
+  For Each c In Data.Rows("SELECT * FROM transactions WHERE" &
+      " (transfer_id IS NULL OR transfer_id='') AND date>=" & Data.Q(sFrom) &
+      " AND date<=" & Data.Q(sTo))
+    Dim sPayee As String = Trim(SV(c, "payee"))
+    If sPayee = "" Then sPayee = "(none)"
+    If Not cTotals.Exist(sPayee) Then
+      cTotals[sPayee] = CLong(0)
+      cCounts[sPayee] = 0
+    Endif
+    cTotals[sPayee] = CLong(cTotals[sPayee]) + LV(c, "amount_cents")
+    cCounts[sPayee] = CInt(cCounts[sPayee]) + 1
+  Next
+  Dim aOut As New Variant[]
+  Dim sKey As String
+  For Each sKey In cTotals.Keys
+    Dim cRow As New Collection
+    cRow["payee"] = sKey
+    cRow["total_cents"] = CLong(cTotals[sKey])
+    cRow["count"] = CInt(cCounts[sKey])
+    aOut.Add(cRow)
+  Next
+  ' sort by absolute total, descending (simple bubble; lists are small)
+  Dim i As Integer, j As Integer
+  For i = 0 To aOut.Count - 2
+    For j = 0 To aOut.Count - 2 - i
+      If Abs(LV(aOut[j], "total_cents")) < Abs(LV(aOut[j + 1], "total_cents")) Then
+        Dim cTmp As Collection = aOut[j]
+        aOut[j] = aOut[j + 1]
+        aOut[j + 1] = cTmp
+      Endif
+    Next
+  Next
+  Return aOut
+End
+
+Private Sub SortRowsDesc(aRows As Variant[], sKey As String)
+  Dim i As Integer, j As Integer
+  For i = 0 To aRows.Count - 2
+    For j = 0 To aRows.Count - 2 - i
+      If LV(aRows[j], sKey) < LV(aRows[j + 1], sKey) Then
+        Dim cTmp As Collection = aRows[j]
+        aRows[j] = aRows[j + 1]
+        aRows[j + 1] = cTmp
+      Endif
+    Next
+  Next
+End
+
+' Income vs expenses by month in a range: month, income_cents
+' (sum of positives), expense_cents (-(sum of negatives), positive),
+' net_cents. Transfers excluded. Months with no activity are
+' included as zeros so the series is continuous.
+Public Function ReportIncomeVsExpense(sFrom As String, sTo As String) As Variant[]
+  Dim aOut As New Variant[]
+  Dim sMonth As String = MonthOf(sFrom)
+  Dim sLast As String = MonthOf(sTo)
+  Dim iGuard As Integer = 0
+  While sMonth <= sLast And iGuard < 600
+    Dim sMFrom As String = If(sFrom > sMonth & "-01", sFrom, sMonth & "-01")
+    Dim sMTo As String = If(sTo < MonthEndIso(sMonth), sTo, MonthEndIso(sMonth))
+    Dim iIncome As Long = CLong(SafeVal(CStr(Data.Scalar(
+      "SELECT COALESCE(SUM(amount_cents),0) FROM transactions WHERE" &
+      " (transfer_id IS NULL OR transfer_id='') AND amount_cents>0 AND" &
+      " date>=" & Data.Q(sMFrom) & " AND date<=" & Data.Q(sMTo)))))
+    Dim iExpense As Long = -CLong(SafeVal(CStr(Data.Scalar(
+      "SELECT COALESCE(SUM(amount_cents),0) FROM transactions WHERE" &
+      " (transfer_id IS NULL OR transfer_id='') AND amount_cents<0 AND" &
+      " date>=" & Data.Q(sMFrom) & " AND date<=" & Data.Q(sMTo)))))
+    Dim cRow As New Collection
+    cRow["month"] = sMonth
+    cRow["income_cents"] = iIncome
+    cRow["expense_cents"] = iExpense
+    cRow["net_cents"] = iIncome - iExpense
+    aOut.Add(cRow)
+    sMonth = AddMonthsToMonth(sMonth, 1)
+    iGuard += 1
+  Wend
+  Return aOut
+End
+
+' Net worth at each month end from sFromMonth to sToMonth
+' (YYYY-MM): month, net_worth_cents.
+Public Function NetWorthSeries(sFromMonth As String, sToMonth As String) As Variant[]
+  Dim aOut As New Variant[]
+  Dim sMonth As String = sFromMonth
+  Dim iGuard As Integer = 0
+  While sMonth <= sToMonth And iGuard < 600
+    Dim cRow As New Collection
+    cRow["month"] = sMonth
+    cRow["net_worth_cents"] = NetWorth(MonthEndIso(sMonth))
+    aOut.Add(cRow)
+    sMonth = AddMonthsToMonth(sMonth, 1)
+    iGuard += 1
+  Wend
+  Return aOut
+End
+
+' Plain-text report for preview/print. sAcctType: category, payee,
+' income-expense, networth.
+Public Function ReportText(sAcctType As String, sFrom As String, sTo As String, Optional bRollup As Boolean = False) As String
+  Dim s As String = "MoneyDesk report: " & sAcctType & "   " & sFrom &
+                    " to " & sTo & "\n"
+  s &= String(64, "-") & "\n"
+  Dim c As Collection
+  Select Case sAcctType
+    Case "category"
+      Dim iTotal As Long = 0
+      For Each c In ReportByCategory(sFrom, sTo, bRollup)
+        s &= PadRight(SV(c, "display"), 40) &
+             PadLeft(FormatMoney(LV(c, "total_cents")), 14) &
+             "   (" & Str(IV(c, "count")) & ")\n"
+        iTotal += LV(c, "total_cents")
+      Next
+      s &= String(64, "-") & "\n" & PadRight("Total spending", 40) &
+           PadLeft(FormatMoney(iTotal), 14) & "\n"
+    Case "payee"
+      For Each c In ReportByPayee(sFrom, sTo)
+        s &= PadRight(SV(c, "payee"), 40) &
+             PadLeft(FormatMoney(LV(c, "total_cents")), 14) &
+             "   (" & Str(IV(c, "count")) & ")\n"
+      Next
+    Case "income-expense"
+      s &= PadRight("Month", 12) & PadLeft("Income", 14) &
+           PadLeft("Expenses", 14) & PadLeft("Net", 14) & "\n"
+      For Each c In ReportIncomeVsExpense(sFrom, sTo)
+        s &= PadRight(SV(c, "month"), 12) &
+             PadLeft(FormatMoney(LV(c, "income_cents")), 14) &
+             PadLeft(FormatMoney(LV(c, "expense_cents")), 14) &
+             PadLeft(FormatMoney(LV(c, "net_cents")), 14) & "\n"
+      Next
+    Case "networth"
+      For Each c In NetWorthSeries(MonthOf(sFrom), MonthOf(sTo))
+        s &= PadRight(SV(c, "month"), 14) &
+             PadLeft(FormatMoney(LV(c, "net_worth_cents")), 16) & "\n"
+      Next
+      s &= String(64, "-") & "\n" & PadRight("Net worth now", 14) &
+           PadLeft(FormatMoney(NetWorth()), 16) & "\n"
+  End Select
+  Return s
+End
+
+' CSV form of the same reports.
+Public Function ReportCsv(sAcctType As String, sFrom As String, sTo As String, Optional bRollup As Boolean = False) As String
+  Dim s As String = ""
+  Dim c As Collection
+  Select Case sAcctType
+    Case "category"
+      s = "category,total,count\n"
+      For Each c In ReportByCategory(sFrom, sTo, bRollup)
+        s &= CsvField(SV(c, "display")) & "," &
+             FormatMoneyPlain(LV(c, "total_cents")) & "," &
+             Str(IV(c, "count")) & "\n"
+      Next
+    Case "payee"
+      s = "payee,total,count\n"
+      For Each c In ReportByPayee(sFrom, sTo)
+        s &= CsvField(SV(c, "payee")) & "," &
+             FormatMoneyPlain(LV(c, "total_cents")) & "," &
+             Str(IV(c, "count")) & "\n"
+      Next
+    Case "income-expense"
+      s = "month,income,expenses,net\n"
+      For Each c In ReportIncomeVsExpense(sFrom, sTo)
+        s &= SV(c, "month") & "," & FormatMoneyPlain(LV(c, "income_cents")) &
+             "," & FormatMoneyPlain(LV(c, "expense_cents")) & "," &
+             FormatMoneyPlain(LV(c, "net_cents")) & "\n"
+      Next
+    Case "networth"
+      s = "month,net_worth\n"
+      For Each c In NetWorthSeries(MonthOf(sFrom), MonthOf(sTo))
+        s &= SV(c, "month") & "," &
+             FormatMoneyPlain(LV(c, "net_worth_cents")) & "\n"
+      Next
+  End Select
+  Return s
+End
+
+Public Function CsvField(s As String) As String
+  If InStr(s, ",") > 0 Or InStr(s, "\"") > 0 Or InStr(s, "\n") > 0 Then
+    Return "\"" & Replace(s, "\"", "\"\"") & "\""
+  Endif
+  Return s
+End
+
+Public Function PadRight(s As String, iWidth As Integer) As String
+  If Len(s) >= iWidth Then Return Left(s, iWidth)
+  Return s & String(iWidth - Len(s), " ")
+End
+
+Public Function PadLeft(s As String, iWidth As Integer) As String
+  If Len(s) >= iWidth Then Return s
+  Return String(iWidth - Len(s), " ") & s
+End
+
+' -------------------------------------------------------------- reconcile
+' Cleared balance and difference against a statement.
+' Returns Collection(cleared_cents, difference_cents); difference
+' zero means reconciled.
+Public Function ReconcileInfo(iAccountId As Integer, sStatementDate As String, iStatementCents As Long) As Collection
+  Dim cAcct As Collection = GetAccount(iAccountId)
+  Dim iCleared As Long = 0
+  If cAcct <> Null Then
+    Dim sOpenDate As String = SV(cAcct, "opening_date")
+    If sOpenDate = "" Or sOpenDate <= sStatementDate Then
+      iCleared = LV(cAcct, "opening_cents")
+    Endif
+  Endif
+  iCleared += CLong(SafeVal(CStr(Data.Scalar(
+    "SELECT COALESCE(SUM(amount_cents),0) FROM transactions WHERE" &
+    " account_id=" & Data.Num(iAccountId) & " AND status IN ('C','R') AND" &
+    " date<=" & Data.Q(sStatementDate)))))
+  Dim cOut As New Collection
+  cOut["cleared_cents"] = iCleared
+  cOut["difference_cents"] = iStatementCents - iCleared
+  Return cOut
+End
+
+' Mark every cleared transaction up to the statement date as
+' reconciled (C -> R). Returns how many changed.
+Public Function MarkReconciled(iAccountId As Integer, sStatementDate As String) As Integer
+  Dim iCount As Integer = CInt(SafeVal(CStr(Data.Scalar(
+    "SELECT COUNT(*) FROM transactions WHERE account_id=" &
+    Data.Num(iAccountId) & " AND status='C' AND date<=" &
+    Data.Q(sStatementDate)))))
+  Data.Exec("UPDATE transactions SET status='R' WHERE account_id=" &
+            Data.Num(iAccountId) & " AND status='C' AND date<=" &
+            Data.Q(sStatementDate))
+  Return iCount
+End
+
+' ----------------------------------------------------------------- import
+' Parsed import rows are Collections: date, payee, amount_cents,
+' memo, check_number, category (display text, may be ""),
+' import_key (FITID, may be ""), duplicate (0/1, set by
+' FlagDuplicates). Parsers are pure: text in, rows out.
+
+Public Function NormalizePayee(s As String) As String
+  Dim sUp As String = Upper(Trim(s))
+  Dim sOut As String = ""
+  Dim i As Integer
+  Dim bLastSpace As Boolean = True
+  For i = 1 To Len(sUp)
+    Dim ch As String = Mid(sUp, i, 1)
+    If (ch >= "A" And ch <= "Z") Or (ch >= "0" And ch <= "9") Then
+      sOut &= ch
+      bLastSpace = False
+    Else If Not bLastSpace Then
+      sOut &= " "
+      bLastSpace = True
+    Endif
+  Next
+  Return Trim(sOut)
+End
+
+' Split one CSV line, honouring double-quoted fields and "" escapes.
+Public Function SplitCsvLine(sLine As String, Optional sDelim As String = ",") As String[]
+  Dim aOut As New String[]
+  Dim sField As String = ""
+  Dim bQuoted As Boolean = False
+  Dim i As Integer = 1
+  While i <= Len(sLine)
+    Dim ch As String = Mid(sLine, i, 1)
+    If bQuoted Then
+      If ch = "\"" Then
+        If Mid(sLine, i + 1, 1) = "\"" Then
+          sField &= "\""
+          i += 1
+        Else
+          bQuoted = False
+        Endif
+      Else
+        sField &= ch
+      Endif
+    Else If ch = "\"" And Trim(sField) = "" Then
+      bQuoted = True
+      sField = ""
+    Else If ch = sDelim Then
+      aOut.Add(Trim(sField))
+      sField = ""
+    Else
+      sField &= ch
+    Endif
+    i += 1
+  Wend
+  aOut.Add(Trim(sField))
+  Return aOut
+End
+
+' Split CSV text into records (Variant[] of String[]). A quoted
+' field may contain line breaks, so records are not simply lines.
+Public Function CsvRecords(sText As String, sDelim As String) As Variant[]
+  Dim aOut As New Variant[]
+  Dim s As String = sText
+  ' Strip a UTF-8 byte-order mark if present.
+  If Left(s, 3) = Chr(239) & Chr(187) & Chr(191) Then s = Mid(s, 4)
+  Dim sLine As String = ""
+  Dim bQuoted As Boolean = False
+  Dim i As Integer = 1
+  While i <= Len(s)
+    Dim ch As String = Mid(s, i, 1)
+    If ch = "\"" Then
+      If bQuoted And Mid(s, i + 1, 1) = "\"" Then
+        sLine &= "\"\""
+        i += 1
+      Else
+        bQuoted = Not bQuoted
+        sLine &= ch
+      Endif
+    Else If (ch = "\n" Or ch = "\r") And Not bQuoted Then
+      If ch = "\r" And Mid(s, i + 1, 1) = "\n" Then i += 1
+      If Trim(sLine) <> "" Then aOut.Add(SplitCsvLine(sLine, sDelim))
+      sLine = ""
+    Else
+      sLine &= ch
+    Endif
+    i += 1
+  Wend
+  If Trim(sLine) <> "" Then aOut.Add(SplitCsvLine(sLine, sDelim))
+  Return aOut
+End
+
+Private Function NormalizeHeader(s As String) As String
+  Dim sLow As String = Lower(Trim(s))
+  Dim sOut As String = ""
+  Dim i As Integer
+  Dim bLastSpace As Boolean = True
+  For i = 1 To Len(sLow)
+    Dim ch As String = Mid(sLow, i, 1)
+    If (ch >= "a" And ch <= "z") Or (ch >= "0" And ch <= "9") Then
+      sOut &= ch
+      bLastSpace = False
+    Else If Not bLastSpace Then
+      sOut &= " "
+      bLastSpace = True
+    Endif
+  Next
+  Return Trim(sOut)
+End
+
+' First header (not already used) matching any synonym,
+' exact match first, then "contains".
+Private Function HeaderIndex(aHeaders As String[], aUsed As Boolean[], aNames As String[]) As Integer
+  Dim i As Integer, j As Integer
+  For j = 0 To aNames.Count - 1
+    For i = 0 To aHeaders.Count - 1
+      If Not aUsed[i] And NormalizeHeader(aHeaders[i]) = aNames[j] Then
+        Return i
+      Endif
+    Next
+  Next
+  For j = 0 To aNames.Count - 1
+    For i = 0 To aHeaders.Count - 1
+      If Not aUsed[i] And
+         InStr(NormalizeHeader(aHeaders[i]), aNames[j]) > 0 Then
+        Return i
+      Endif
+    Next
+  Next
+  Return -1
+End
+
+' Guess column mapping from column headings. Returns Collection
+' with "headers" (String[]) and integer indices (-1 = not found)
+' for date, payee, amount, debit, credit, memo, check, category.
+' Debit/credit are claimed before the plain amount column so
+' "Withdrawal Amount" is money out; a balance column is never
+' the amount.
+Public Function GuessFromHeaders(aHeaders As String[]) As Collection
+  Dim c As New Collection
+  c["headers"] = aHeaders
+  Dim aUsed As New Boolean[aHeaders.Count]
+  Dim iIdx As Integer
+  iIdx = HeaderIndex(aHeaders, aUsed, ["date", "posted", "posting", "when", "day"])
+  c["date"] = iIdx
+  If iIdx >= 0 Then aUsed[iIdx] = True
+  iIdx = HeaderIndex(aHeaders, aUsed,
+    ["debit", "withdrawal", "money out", "paid out", "payments",
+     "charges", "spent"])
+  c["debit"] = iIdx
+  If iIdx >= 0 Then aUsed[iIdx] = True
+  iIdx = HeaderIndex(aHeaders, aUsed,
+    ["credit", "deposit", "money in", "paid in", "receipts", "received"])
+  c["credit"] = iIdx
+  If iIdx >= 0 Then aUsed[iIdx] = True
+  Dim aAmtUsed As Boolean[] = aUsed.Copy()
+  Dim i As Integer
+  For i = 0 To aHeaders.Count - 1
+    Dim h As String = NormalizeHeader(aHeaders[i])
+    If InStr(h, "balance") > 0 Or h = "bal" Or Right(h, 4) = " bal" Then
+      aAmtUsed[i] = True
+    Endif
+  Next
+  iIdx = HeaderIndex(aHeaders, aAmtUsed,
+                     ["amount", "amt", "value", "total", "sum"])
+  c["amount"] = iIdx
+  If iIdx >= 0 Then aUsed[iIdx] = True
+  iIdx = HeaderIndex(aHeaders, aUsed,
+    ["payee", "description", "merchant", "narration", "particulars",
+     "counterparty", "details", "name", "who", "transaction"])
+  c["payee"] = iIdx
+  If iIdx >= 0 Then aUsed[iIdx] = True
+  iIdx = HeaderIndex(aHeaders, aUsed, ["check", "cheque"])
+  c["check"] = iIdx
+  If iIdx >= 0 Then aUsed[iIdx] = True
+  iIdx = HeaderIndex(aHeaders, aUsed, ["categor"])
+  c["category"] = iIdx
+  If iIdx >= 0 Then aUsed[iIdx] = True
+  iIdx = HeaderIndex(aHeaders, aUsed,
+    ["memo", "note", "reference", "comment", "additional info"])
+  c["memo"] = iIdx
+  If IV(c, "payee") < 0 And IV(c, "memo") >= 0 Then
+    c["payee"] = IV(c, "memo")
+    c["memo"] = -1
+  Endif
+  Return c
+End
+
+' Guess column mapping from a CSV header line.
+Public Function GuessCsvMapping(sHeaderLine As String, Optional sDelim As String = ",") As Collection
+  Return GuessFromHeaders(SplitCsvLine(sHeaderLine, sDelim))
+End
+
+Private Function MappingScore(c As Collection) As Integer
+  Dim iScore As Integer = 0
+  If IV(c, "date") >= 0 Then iScore += 3
+  If IV(c, "amount") >= 0 Or IV(c, "debit") >= 0 Or
+     IV(c, "credit") >= 0 Then iScore += 3
+  If IV(c, "payee") >= 0 Then iScore += 2
+  If IV(c, "memo") >= 0 Then iScore += 1
+  If IV(c, "check") >= 0 Then iScore += 1
+  If IV(c, "category") >= 0 Then iScore += 1
+  Return iScore
+End
+
+Private Function FieldAt(aFields As String[], iIndex As Integer) As String
+  If iIndex < 0 Or iIndex >= aFields.Count Then Return ""
+  Return Trim(aFields[iIndex])
+End
+
+' Fill any still-missing date/amount/payee columns by looking at
+' the data itself: dates parse, money parses, longest text.
+Private Sub InferMappingFromData(aRecords As Variant[], iStart As Integer, cMap As Collection)
+  Dim iWidth As Integer = 0
+  Dim iBest As Integer, iBestHits As Integer, iHits As Integer, iSeen As Integer
+  Dim sV As String, iTotal As Integer
+  Dim i As Integer, iCol As Integer
+  For i = iStart To aRecords.Count - 1
+    Dim aF As String[] = aRecords[i]
+    If aF.Count > iWidth Then iWidth = aF.Count
+  Next
+  If iWidth = 0 Then Return
+  Dim aUsed As New Boolean[iWidth]
+  Dim aKeys As String[] = ["date", "payee", "amount", "debit", "credit",
+                           "memo", "check", "category"]
+  Dim sKey As String
+  For Each sKey In aKeys
+    If IV(cMap, sKey) >= 0 And IV(cMap, sKey) < iWidth Then
+      aUsed[IV(cMap, sKey)] = True
+    Endif
+  Next
+  If IV(cMap, "date") < 0 Then
+    iBest = -1
+    iBestHits = 0
+    For iCol = 0 To iWidth - 1
+      If aUsed[iCol] Then Continue
+      iHits = 0
+      iSeen = 0
+      For i = iStart To aRecords.Count - 1
+        sV = FieldAt(aRecords[i], iCol)
+        If sV = "" Then Continue
+        iSeen += 1
+        If ParseDateFlexible(sV) <> "" Then iHits += 1
+      Next
+      If iSeen > 0 And iHits * 2 >= iSeen And iHits > iBestHits Then
+        iBest = iCol
+        iBestHits = iHits
+      Endif
+    Next
+    If iBest >= 0 Then
+      cMap["date"] = iBest
+      aUsed[iBest] = True
+    Endif
+  Endif
+  If IV(cMap, "amount") < 0 And IV(cMap, "debit") < 0 And
+     IV(cMap, "credit") < 0 Then
+    iBest = -1
+    iBestHits = 0
+    For iCol = 0 To iWidth - 1
+      If aUsed[iCol] Then Continue
+      iHits = 0
+      iSeen = 0
+      For i = iStart To aRecords.Count - 1
+        sV = FieldAt(aRecords[i], iCol)
+        If sV = "" Then Continue
+        iSeen += 1
+        ParseMoneyCents(sV)
+        If ParseOk And ParseDateFlexible(sV) = "" Then iHits += 1
+      Next
+      If iSeen > 0 And iHits * 2 >= iSeen And iHits > iBestHits Then
+        iBest = iCol
+        iBestHits = iHits
+      Endif
+    Next
+    If iBest >= 0 Then
+      cMap["amount"] = iBest
+      aUsed[iBest] = True
+    Endif
+  Endif
+  If IV(cMap, "payee") < 0 Then
+    iBest = -1
+    iBestHits = 0
+    For iCol = 0 To iWidth - 1
+      If aUsed[iCol] Then Continue
+      iTotal = 0
+      For i = iStart To aRecords.Count - 1
+        iTotal += Len(FieldAt(aRecords[i], iCol))
+      Next
+      If iTotal > iBestHits Then
+        iBest = iCol
+        iBestHits = iTotal
+      Endif
+    Next
+    If iBest >= 0 Then cMap["payee"] = iBest
+  Endif
+End
+
+' Work out a CSV file's layout: try comma, semicolon, tab and
+' pipe; find the header row among the first records (skipping
+' any preamble); if there is no header row, infer the columns
+' from the data and label them "Column 1", "Column 2", ... .
+' Returns Collection: delimiter, header_index (-1 = none),
+' headers (String[]), mapping (Collection).
+Public Function AnalyzeCsv(sText As String) As Collection
+  Dim cBest As Collection = Null
+  Dim iBestScore As Integer = -1
+  Dim aDelims As String[] = [",", ";", "\t", "|"]
+  Dim sDelim As String
+  For Each sDelim In aDelims
+    Dim aRecords As Variant[] = CsvRecords(sText, sDelim)
+    If aRecords.Count = 0 Then Continue
+    Dim iHeaderAt As Integer = -1
+    Dim iHeaderScore As Integer = 0
+    Dim cGuess As Collection = Null
+    Dim iScan As Integer = Min(aRecords.Count, 25)
+    Dim i As Integer
+    For i = 0 To iScan - 1
+      Dim aF As String[] = aRecords[i]
+      If aF.Count < 2 Then Continue
+      Dim cG As Collection = GuessFromHeaders(aF)
+      Dim iScore As Integer = MappingScore(cG)
+      ' A data row is not a header.
+      If IV(cG, "date") >= 0 And
+         ParseDateFlexible(FieldAt(aF, IV(cG, "date"))) <> "" Then
+        Continue
+      Endif
+      If iScore > iHeaderScore Then
+        iHeaderScore = iScore
+        iHeaderAt = i
+        cGuess = cG
+      Endif
+    Next
+    Dim cLayout As New Collection
+    cLayout["delimiter"] = sDelim
+    Dim iScore2 As Integer
+    If iHeaderAt >= 0 And iHeaderScore >= 6 Then
+      cLayout["header_index"] = iHeaderAt
+      cLayout["headers"] = aRecords[iHeaderAt]
+      InferMappingFromData(aRecords, iHeaderAt + 1, cGuess)
+      cLayout["mapping"] = cGuess
+      Dim aH As String[] = aRecords[iHeaderAt]
+      iScore2 = iHeaderScore * 10 + aH.Count
+    Else
+      cLayout["header_index"] = -1
+      Dim cMap As New Collection
+      Dim aKeys As String[] = ["date", "payee", "amount", "debit",
+                               "credit", "memo", "check", "category"]
+      Dim sKey As String
+      For Each sKey In aKeys
+        cMap[sKey] = -1
+      Next
+      InferMappingFromData(aRecords, 0, cMap)
+      Dim iWidth As Integer = 0
+      Dim vRec As Variant
+      For Each vRec In aRecords
+        Dim aF2 As String[] = vRec
+        If aF2.Count > iWidth Then iWidth = aF2.Count
+      Next
+      Dim aHeaders As New String[]
+      For i = 1 To iWidth
+        aHeaders.Add("Column " & Str(i))
+      Next
+      cLayout["headers"] = aHeaders
+      cMap["headers"] = aHeaders
+      cLayout["mapping"] = cMap
+      iScore2 = MappingScore(cMap) * 10 + iWidth
+      If IV(cMap, "date") < 0 Or (IV(cMap, "amount") < 0 And
+         IV(cMap, "debit") < 0 And IV(cMap, "credit") < 0) Then
+        iScore2 -= 100
+      Endif
+    Endif
+    If iScore2 > iBestScore Then
+      iBestScore = iScore2
+      cBest = cLayout
+    Endif
+  Next
+  If cBest = Null Then
+    cBest = New Collection
+    cBest["delimiter"] = ","
+    cBest["header_index"] = -1
+    Dim aNone As New String[]
+    cBest["headers"] = aNone
+    cBest["mapping"] = GuessFromHeaders(aNone)
+  Endif
+  Return cBest
+End
+
+' Parse CSV text. The layout (delimiter, header row or none,
+' preamble) is detected from the text; cMapping gives the
+' column indices, or pass Null to use the detected guess.
+' Amounts: one signed amount column, or a debit/credit pair
+' (debit = money out, credit = money in). Rows with no parseable
+' date or amount are skipped.
+Public Function ParseCsv(sText As String, Optional cMapping As Collection = Null) As Variant[]
+  Dim aOut As New Variant[]
+  Dim cLayout As Collection = AnalyzeCsv(sText)
+  Dim cGuess As Collection = cLayout["mapping"]
+  If cMapping = Null Then cMapping = cGuess
+  ' Fill any column the caller left unmapped from the guess
+  ' (e.g. a headerless file labelled only "Column 1", ...).
+  Dim cMap As New Collection
+  Dim aKeys As String[] = ["date", "payee", "memo", "check", "category"]
+  Dim sKey As String
+  For Each sKey In aKeys
+    If IV(cMapping, sKey) >= 0 Then
+      cMap[sKey] = IV(cMapping, sKey)
+    Else
+      cMap[sKey] = IV(cGuess, sKey)
+    Endif
+  Next
+  If IV(cMapping, "amount") >= 0 Or IV(cMapping, "debit") >= 0 Or
+     IV(cMapping, "credit") >= 0 Then
+    cMap["amount"] = IV(cMapping, "amount")
+    cMap["debit"] = IV(cMapping, "debit")
+    cMap["credit"] = IV(cMapping, "credit")
+  Else
+    cMap["amount"] = IV(cGuess, "amount")
+    cMap["debit"] = IV(cGuess, "debit")
+    cMap["credit"] = IV(cGuess, "credit")
+  Endif
+  Dim aRecords As Variant[] = CsvRecords(sText, SV(cLayout, "delimiter"))
+  Dim iStart As Integer = IV(cLayout, "header_index") + 1
+  Dim i As Integer
+  For i = iStart To aRecords.Count - 1
+    Dim aFields As String[] = aRecords[i]
+    Dim sDate As String = ParseDateFlexible(FieldAt(aFields, IV(cMap, "date")))
+    If sDate = "" Then Continue
+    Dim iAmount As Long = 0
+    Dim bAmountOk As Boolean = False
+    If IV(cMap, "amount") >= 0 And
+       FieldAt(aFields, IV(cMap, "amount")) <> "" Then
+      iAmount = ParseMoneyCents(FieldAt(aFields, IV(cMap, "amount")))
+      bAmountOk = ParseOk
+    Else If IV(cMap, "debit") >= 0 Or IV(cMap, "credit") >= 0 Then
+      Dim sDebit As String = FieldAt(aFields, IV(cMap, "debit"))
+      Dim sCredit As String = FieldAt(aFields, IV(cMap, "credit"))
+      If sDebit <> "" Or sCredit <> "" Then
+        Dim iDebit As Long = 0, iCredit As Long = 0
+        If sDebit <> "" Then iDebit = Abs(ParseMoneyCents(sDebit))
+        If sCredit <> "" Then iCredit = Abs(ParseMoneyCents(sCredit))
+        iAmount = iCredit - iDebit
+        bAmountOk = True
+      Endif
+    Endif
+    If Not bAmountOk Then Continue
+    Dim cRow As New Collection
+    cRow["date"] = sDate
+    cRow["payee"] = FieldAt(aFields, IV(cMap, "payee"))
+    cRow["amount_cents"] = iAmount
+    cRow["memo"] = FieldAt(aFields, IV(cMap, "memo"))
+    cRow["check_number"] = FieldAt(aFields, IV(cMap, "check"))
+    cRow["category"] = FieldAt(aFields, IV(cMap, "category"))
+    cRow["import_key"] = ""
+    cRow["duplicate"] = 0
+    aOut.Add(cRow)
+  Next
+  Return aOut
+End
+
+' Parse QIF text: !Type:Bank etc, then D/T/P/M/N/L records ended
+' by ^. Split lines (S/E/$) are ignored; the T total is used.
+Public Function ParseQif(sText As String) As Variant[]
+  Dim aOut As New Variant[]
+  Dim aLines As String[] = Split(Replace(sText, "\r\n", "\n"), "\n")
+  Dim cRow As Collection = Null
+  Dim sLine As String
+  For Each sLine In aLines
+    Dim s As String = Trim(sLine)
+    If s = "" Then Continue
+    If Left(s, 1) = "!" Then Continue
+    If s = "^" Then
+      If cRow <> Null Then
+        If SV(cRow, "date") <> "" And cRow.Exist("amount_cents") Then
+          aOut.Add(cRow)
+        Endif
+      Endif
+      cRow = Null
+      Continue
+    Endif
+    If cRow = Null Then
+      cRow = New Collection
+      cRow["date"] = ""
+      cRow["payee"] = ""
+      cRow["memo"] = ""
+      cRow["check_number"] = ""
+      cRow["category"] = ""
+      cRow["import_key"] = ""
+      cRow["duplicate"] = 0
+    Endif
+    Dim sCode As String = Left(s, 1)
+    Dim sValue As String = Trim(Mid(s, 2))
+    Select Case sCode
+      Case "D"
+        cRow["date"] = ParseDateFlexible(sValue)
+      Case "T", "U"
+        Dim iAmt As Long = ParseMoneyCents(sValue)
+        If ParseOk Then cRow["amount_cents"] = iAmt
+      Case "P"
+        cRow["payee"] = sValue
+      Case "M"
+        cRow["memo"] = sValue
+      Case "N"
+        cRow["check_number"] = sValue
+      Case "L"
+        cRow["category"] = sValue
+    End Select
+  Next
+  Return aOut
+End
+
+' Extract <TAG>value (value ends at the next < or newline).
+Private Function OfxTag(sBlock As String, sTag As String) As String
+  Dim iPos As Integer = InStr(Upper(sBlock), "<" & sTag & ">")
+  If iPos = 0 Then Return ""
+  Dim sRest As String = Mid(sBlock, iPos + Len(sTag) + 2)
+  Dim iEnd As Integer = InStr(sRest, "<")
+  Dim iNl As Integer = InStr(sRest, "\n")
+  If iEnd = 0 Or (iNl > 0 And iNl < iEnd) Then iEnd = iNl
+  If iEnd = 0 Then iEnd = Len(sRest) + 1
+  Return Trim(Left(sRest, iEnd - 1))
+End
+
+' Parse OFX/QFX text: STMTTRN blocks with DTPOSTED, TRNAMT,
+' NAME (or PAYEE/NAME), MEMO, CHECKNUM, FITID.
+Public Function ParseOfx(sText As String) As Variant[]
+  Dim aOut As New Variant[]
+  Dim sUpper As String = Upper(sText)
+  Dim iPos As Integer = 1
+  While True
+    Dim iStart As Integer = InStr(sUpper, "<STMTTRN>", iPos)
+    If iStart = 0 Then Break
+    Dim iEnd As Integer = InStr(sUpper, "</STMTTRN>", iStart)
+    If iEnd = 0 Then iEnd = Len(sText) + 1
+    Dim sBlock As String = Mid(sText, iStart, iEnd - iStart)
+    Dim sDate As String = ParseDateFlexible(OfxTag(sBlock, "DTPOSTED"))
+    Dim iAmount As Long = ParseMoneyCents(OfxTag(sBlock, "TRNAMT"))
+    If sDate <> "" And ParseOk Then
+      Dim cRow As New Collection
+      cRow["date"] = sDate
+      Dim sPayee As String = OfxTag(sBlock, "NAME")
+      If sPayee = "" Then sPayee = OfxTag(sBlock, "PAYEE")
+      cRow["payee"] = sPayee
+      cRow["amount_cents"] = iAmount
+      cRow["memo"] = OfxTag(sBlock, "MEMO")
+      cRow["check_number"] = OfxTag(sBlock, "CHECKNUM")
+      cRow["category"] = ""
+      cRow["import_key"] = OfxTag(sBlock, "FITID")
+      cRow["duplicate"] = 0
+      aOut.Add(cRow)
+    Endif
+    iPos = iEnd + 1
+  Wend
+  Return aOut
+End
+
+' "csv", "qif" or "ofx" from file name and/or content.
+Public Function DetectImportFormat(sFileName As String, sText As String) As String
+  Dim sLower As String = Lower(sFileName)
+  If Right(sLower, 4) = ".qif" Then Return "qif"
+  If Right(sLower, 4) = ".ofx" Or Right(sLower, 4) = ".qfx" Then Return "ofx"
+  If InStr(Upper(sText), "<STMTTRN>") > 0 Or
+     InStr(Upper(sText), "OFXHEADER") > 0 Then Return "ofx"
+  If InStr(sText, "!Type:") > 0 Or InStr(sText, "!Account") > 0 Then
+    Return "qif"
+  Endif
+  Return "csv"
+End
+
+Public Function ParseImport(sFormat As String, sText As String, Optional cMapping As Collection = Null) As Variant[]
+  Select Case sFormat
+    Case "qif"
+      Return ParseQif(sText)
+    Case "ofx"
+      Return ParseOfx(sText)
+  End Select
+  Return ParseCsv(sText, cMapping)
+End
+
+' Flag rows that already exist in the account: same import_key
+' (FITID), or same date + amount + normalized payee. Sets each
+' row's "duplicate" to 1/0 and returns the duplicate count.
+Public Function FlagDuplicates(iAccountId As Integer, aRows As Variant[]) As Integer
+  Dim aExisting As Variant[] = Data.Rows(
+    "SELECT date, payee, amount_cents, import_key FROM transactions" &
+    " WHERE account_id=" & Data.Num(iAccountId))
+  Dim iDups As Integer = 0
+  Dim cRow As Collection
+  For Each cRow In aRows
+    Dim bDup As Boolean = False
+    Dim cOld As Collection
+    For Each cOld In aExisting
+      If SV(cRow, "import_key") <> "" And
+         SV(cRow, "import_key") = SV(cOld, "import_key") Then
+        bDup = True
+        Break
+      Endif
+      If SV(cRow, "date") = SV(cOld, "date") And
+         LV(cRow, "amount_cents") = LV(cOld, "amount_cents") And
+         NormalizePayee(SV(cRow, "payee")) = NormalizePayee(SV(cOld, "payee")) Then
+        bDup = True
+        Break
+      Endif
+    Next
+    cRow["duplicate"] = If(bDup, 1, 0)
+    If bDup Then iDups += 1
+  Next
+  Return iDups
+End
+
+' Insert parsed rows into an account, skipping duplicates unless
+' bIncludeDuplicates. A category display name is found or created
+' (kind from the amount's sign). Returns rows inserted.
+Public Function CommitImport(iAccountId As Integer, aRows As Variant[], Optional bIncludeDuplicates As Boolean = False) As Integer
+  If GetAccount(iAccountId) = Null Then
+    LastError = "Pick an account to import into."
+    Return -1
+  Endif
+  Dim iInserted As Integer = 0
+  Dim cRow As Collection
+  For Each cRow In aRows
+    If IV(cRow, "duplicate") = 1 And Not bIncludeDuplicates Then Continue
+    Dim iCategory As Integer = 0
+    If SV(cRow, "category") <> "" Then
+      Dim sKind As String = If(LV(cRow, "amount_cents") >= 0, "income", "expense")
+      Dim iFound As Integer = FindOrCreateCategory(SV(cRow, "category"), sKind)
+      If iFound > 0 Then iCategory = iFound
+    Endif
+    Dim sPayee As String = Trim(SV(cRow, "payee"))
+    Dim iPayeeId As Integer = UpsertPayee(sPayee, iCategory)
+    Data.Exec("INSERT INTO transactions (account_id, date, payee_id, payee," &
+      " category_id, memo, amount_cents, check_number, status, import_key)" &
+      " VALUES (" & Data.Num(iAccountId) & ", " & Data.Q(SV(cRow, "date")) &
+      ", " & Data.IN(iPayeeId) & ", " & Data.QN(sPayee) & ", " &
+      Data.IN(iCategory) & ", " & Data.QN(Trim(SV(cRow, "memo"))) & ", " &
+      Data.Num(LV(cRow, "amount_cents")) & ", " &
+      Data.QN(Trim(SV(cRow, "check_number"))) & ", '', " &
+      Data.QN(SV(cRow, "import_key")) & ")")
+    iInserted += 1
+  Next
+  Return iInserted
+End
+
+' --------------------------------------------------------------- demo data
+' Fictional demo data, dated relative to today so the overdue bill
+' is always overdue and the due list always has something in it:
+' checking + savings + credit card, about two months of
+' transactions, a split, two transfers, scheduled bills (rent
+' overdue), budgets with a current-month override, and last month
+' reconciled in checking. Refuses if accounts already exist.
+' Returns "" or an error message.
+Public Function SeedDemo() As String
+  If ListAccounts(True).Count > 0 Then
+    Return "Demo data not added: this database already has accounts."
+  Endif
+  Dim sToday As String = TodayIso()
+  Dim sOpen As String = AddDaysIso(sToday, -70)
+  Dim c As New Collection
+
+  c["id"] = 0
+  c["name"] = "Everyday Checking"
+  c["type"] = "checking"
+  c["institution"] = "First Example Bank"
+  c["opening_cents"] = CLong(250000)
+  c["opening_date"] = sOpen
+  c["closed"] = 0
+  c["note"] = "Demo account"
+  Dim iChecking As Integer = SaveAccount(c)
+  If iChecking < 0 Then Return LastError
+
+  c = New Collection
+  c["id"] = 0
+  c["name"] = "Rainy Day Savings"
+  c["type"] = "savings"
+  c["institution"] = "First Example Bank"
+  c["opening_cents"] = CLong(800000)
+  c["opening_date"] = sOpen
+  c["closed"] = 0
+  c["note"] = "Demo account"
+  Dim iSavings As Integer = SaveAccount(c)
+  If iSavings < 0 Then Return LastError
+
+  c = New Collection
+  c["id"] = 0
+  c["name"] = "Example Visa"
+  c["type"] = "creditcard"
+  c["institution"] = "Example Card Services"
+  c["opening_cents"] = CLong(-42035)
+  c["opening_date"] = sOpen
+  c["closed"] = 0
+  c["note"] = "Demo account; balance owed is negative"
+  Dim iCard As Integer = SaveAccount(c)
+  If iCard < 0 Then Return LastError
+
+  ' pay, housing, food, car, life - about two months of it
+  DemoTxn(iChecking, -58, "Acme Widgets Payroll", "Salary", 285000, "")
+  DemoTxn(iChecking, -55, "Maple Street Properties", "Housing:Rent/Mortgage", -115000, "")
+  DemoTxn(iChecking, -52, "Fresh Market", "Food:Groceries", -13247, "")
+  DemoTxn(iChecking, -50, "City Electric", "Housing:Utilities", -9640, "")
+  DemoTxn(iChecking, -48, "QuickStop Fuel", "Transportation:Fuel", -4500, "")
+  DemoTxn(iChecking, -45, "Luigi's Pizza", "Food:Dining Out", -4250, "")
+  DemoTxn(iChecking, -44, "Acme Widgets Payroll", "Salary", 285000, "")
+  DemoTxn(iCard, -40, "Department Store", "Shopping", -7999, "")
+  DemoTxn(iChecking, -38, "Fresh Market", "Food:Groceries", -9820, "")
+  DemoTxn(iChecking, -33, "Handyman Hank", "Housing:Home Repair", -18000, "1042")
+  DemoTxn(iChecking, -30, "Acme Widgets Payroll", "Salary", 285000, "")
+  DemoTxn(iSavings, -30, "First Example Bank", "Interest", 618, "")
+  DemoTxn(iChecking, -28, "First Example Bank", "Fees", -500, "")
+  DemoTxn(iCard, -26, "StreamFlix", "Entertainment", -2499, "")
+  DemoTxn(iChecking, -25, "Maple Street Properties", "Housing:Rent/Mortgage", -115000, "")
+  DemoTxn(iChecking, -24, "Fresh Market", "Food:Groceries", -14103, "")
+  DemoTxn(iChecking, -21, "QuickStop Fuel", "Transportation:Fuel", -5230, "")
+  DemoTxn(iChecking, -20, "City Electric", "Housing:Utilities", -8815, "")
+  DemoTxn(iChecking, -18, "Clinic Copay", "Health", -3500, "")
+  DemoTxn(iChecking, -17, "Luigi's Pizza", "Food:Dining Out", -3875, "")
+  DemoTxn(iChecking, -16, "Acme Widgets Payroll", "Salary", 285000, "")
+  DemoTxn(iChecking, -14, "Gift Shop", "Gifts", -5000, "")
+  DemoTxn(iChecking, -13, "Community Food Pantry", "Charity", -4000, "")
+  DemoTxn(iChecking, -10, "Fresh Market", "Food:Groceries", -8766, "")
+  DemoTxn(iCard, -9, "Steak House", "Food:Dining Out", -6340, "")
+  DemoTxn(iChecking, -7, "QuickStop Fuel", "Transportation:Fuel", -4175, "")
+  DemoTxn(iChecking, -6, "Luigi's Pizza", "Food:Dining Out", -5120, "")
+  DemoTxn(iChecking, -3, "Fresh Market", "Food:Groceries", -6429, "")
+  DemoTxn(iChecking, -2, "Acme Widgets Payroll", "Salary", 285000, "")
+
+  ' a split: groceries + household goods on one SuperMart receipt
+  Dim cSplit As New Collection
+  cSplit["id"] = 0
+  cSplit["account_id"] = iChecking
+  cSplit["date"] = AddDaysIso(sToday, -12)
+  cSplit["payee"] = "SuperMart"
+  cSplit["category_id"] = 0
+  cSplit["memo"] = "Weekly shop"
+  cSplit["amount_cents"] = CLong(-8642)
+  cSplit["check_number"] = ""
+  cSplit["status"] = ""
+  Dim aSplits As New Variant[]
+  Dim cSp1 As New Collection
+  cSp1["category_id"] = CategoryIdByDisplay("Food:Groceries")
+  cSp1["memo"] = "Groceries"
+  cSp1["amount_cents"] = CLong(-6142)
+  aSplits.Add(cSp1)
+  Dim cSp2 As New Collection
+  cSp2["category_id"] = CategoryIdByDisplay("Shopping")
+  cSp2["memo"] = "Household goods"
+  cSp2["amount_cents"] = CLong(-2500)
+  aSplits.Add(cSp2)
+  SaveTransaction(cSplit, aSplits)
+
+  ' transfers: save some, pay the card down
+  CreateTransfer(iChecking, iSavings, AddDaysIso(sToday, -35), 30000,
+                 "Monthly savings")
+  CreateTransfer(iChecking, iCard, AddDaysIso(sToday, -15), 25000,
+                 "Card payment")
+
+  ' last month reconciled in checking; a couple cleared since
+  Dim sPrevMonthEnd As String = MonthEndIso(AddMonthsToMonth(MonthOf(sToday), -1))
+  Data.Exec("UPDATE transactions SET status='R' WHERE account_id=" &
+            Data.Num(iChecking) & " AND date<=" & Data.Q(sPrevMonthEnd))
+  Data.Exec("UPDATE transactions SET status='C' WHERE account_id=" &
+            Data.Num(iChecking) & " AND status='' AND date<=" &
+            Data.Q(AddDaysIso(sToday, -6)))
+
+  ' scheduled: rent is OVERDUE (the abnormal case MoneyDesk flags)
+  DemoSched("Rent", iChecking, "Maple Street Properties",
+            "Housing:Rent/Mortgage", -115000, "monthly", -3)
+  DemoSched("Electric bill", iChecking, "City Electric",
+            "Housing:Utilities", -9500, "monthly", 4)
+  DemoSched("Paycheck", iChecking, "Acme Widgets Payroll",
+            "Salary", 285000, "biweekly", 5)
+  DemoSched("StreamFlix", iCard, "StreamFlix",
+            "Entertainment", -2499, "monthly", 9)
+  DemoSched("Car insurance", iChecking, "SafeRoad Insurance",
+            "Transportation:Insurance", -28600, "quarterly", 21)
+
+  ' budgets: every-month defaults plus a tighter grocery budget
+  ' for the current month
+  SetBudget(CategoryIdByDisplay("Food:Groceries"), "", 50000)
+  SetBudget(CategoryIdByDisplay("Food:Dining Out"), "", 20000)
+  SetBudget(CategoryIdByDisplay("Housing"), "", 140000)
+  SetBudget(CategoryIdByDisplay("Transportation:Fuel"), "", 18000)
+  SetBudget(CategoryIdByDisplay("Entertainment"), "", 6000)
+  SetBudget(CategoryIdByDisplay("Salary"), "", 570000)
+  SetBudget(CategoryIdByDisplay("Food:Groceries"), MonthOf(sToday), 45000)
+
+  Return ""
+End
+
+Private Sub DemoTxn(iAccount As Integer, iDaysAgo As Integer, sPayee As String, sCategory As String, iCents As Long, sCheck As String)
+  Dim c As New Collection
+  c["id"] = 0
+  c["account_id"] = iAccount
+  c["date"] = AddDaysIso(TodayIso(), iDaysAgo)
+  c["payee"] = sPayee
+  c["category_id"] = CategoryIdByDisplay(sCategory)
+  c["memo"] = ""
+  c["amount_cents"] = iCents
+  c["check_number"] = sCheck
+  c["status"] = ""
+  SaveTransaction(c)
+End
+
+Private Sub DemoSched(sName As String, iAccount As Integer, sPayee As String, sCategory As String, iCents As Long, sFrequency As String, iDaysFromToday As Integer)
+  Dim c As New Collection
+  c["id"] = 0
+  c["name"] = sName
+  c["account_id"] = iAccount
+  c["payee"] = sPayee
+  c["category_id"] = CategoryIdByDisplay(sCategory)
+  c["amount_cents"] = iCents
+  c["memo"] = ""
+  c["frequency"] = sFrequency
+  c["next_date"] = AddDaysIso(TodayIso(), iDaysFromToday)
+  c["end_date"] = ""
+  c["active"] = 1
+  SaveScheduled(c)
+End

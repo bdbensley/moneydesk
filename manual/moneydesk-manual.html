@@ -1,0 +1,956 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8">
+<title>MoneyDesk — Instruction Manual</title>
+<style>
+@font-face{font-family:'Playfair Display';src:url('../newsletter/fonts/PlayfairDisplay-Black.ttf');font-weight:900}
+@font-face{font-family:'Playfair Display';src:url('../newsletter/fonts/PlayfairDisplay-Bold.ttf');font-weight:700}
+@font-face{font-family:'Courier Prime';src:url('../newsletter/fonts/CourierPrime-Regular.ttf')}
+@font-face{font-family:'Courier Prime';src:url('../newsletter/fonts/CourierPrime-Bold.ttf');font-weight:700}
+@font-face{font-family:'Special Elite';src:url('../newsletter/fonts/SpecialElite-Regular.ttf')}
+@page{size:Letter;margin:0.85in 0.9in 0.9in 0.9in;
+ @bottom-center{content:"MoneyDesk Instruction Manual  ·  " counter(page);font-family:'Courier Prime',monospace;font-size:9pt;color:#444}
+ @top-right{content:"MONEYDESK";font-family:'Courier Prime',monospace;font-size:8.5pt;letter-spacing:3px;color:#666}}
+@page cover{margin:0.7in;@bottom-center{content:none}@top-right{content:none}}
+body{font-family:'Noto Serif','DejaVu Serif',serif;font-size:11pt;line-height:1.5;color:#111}
+h1.chapter{font-family:'Playfair Display',serif;font-weight:900;font-size:22pt;border-bottom:3px double #111;padding-bottom:6pt;page-break-before:always;margin-top:0}
+h1.chapter .chno{display:block;font-family:'Courier Prime',monospace;font-size:11pt;letter-spacing:4px;font-weight:400}
+h2{font-family:'Playfair Display',serif;font-size:14pt;margin:16pt 0 6pt}
+h3{font-size:11.5pt;margin:12pt 0 4pt}
+p{margin:0 0 8pt;text-align:justify}
+ol,ul{margin:0 0 10pt;padding-left:22pt}
+li{margin-bottom:4pt;text-align:justify}
+code,.mono{font-family:'Courier Prime',monospace;font-size:10pt}
+.box{border:1.5px solid #111;padding:9pt 12pt;margin:12pt 0;page-break-inside:avoid;background:#fafafa}
+.box .boxtitle{font-family:'Courier Prime',monospace;font-weight:700;letter-spacing:2px;font-size:9.5pt;text-transform:uppercase}
+.try{border-left:5px solid #111}
+figure{margin:14pt 0;text-align:center;page-break-inside:avoid}
+figure img{max-width:100%;border:1px solid #999}
+figcaption{font-family:'Courier Prime',monospace;font-size:9pt;margin-top:5pt;color:#333}
+table{border-collapse:collapse;width:100%;margin:10pt 0;font-size:10pt}
+th,td{border:1px solid #777;padding:4pt 7pt;text-align:left;vertical-align:top}
+th{font-family:'Courier Prime',monospace;background:#eee}
+.cover{page:cover;text-align:center;padding-top:1.1in}
+.cover .rule{border-top:4px solid #111;border-bottom:1px solid #111;height:5px;margin:18pt 40pt}
+.cover h1{font-family:'Playfair Display',serif;font-weight:900;font-size:64pt;margin:0;letter-spacing:1px}
+.cover .sub{font-family:'Special Elite','Courier Prime',monospace;font-size:16pt;letter-spacing:2px}
+.cover .tag{font-style:italic;font-size:12pt;margin-top:14pt;text-align:center}
+.cover .authors{margin-top:1in;font-size:13pt}
+.cover .ver{font-family:'Courier Prime',monospace;margin-top:8pt}
+.cover .support{margin-top:0.7in;font-size:10pt;border:1.5px solid #111;padding:10pt;margin-left:60pt;margin-right:60pt}
+.toc{page-break-before:always}
+.toc h1{font-family:'Playfair Display',serif;font-weight:900;font-size:22pt;border-bottom:3px double #111;padding-bottom:6pt}
+.toc ul{list-style:none;padding:0}
+.toc li{margin-bottom:5pt}
+.toc a{color:#111;text-decoration:none}
+.toc a::after{content:leader('.') " " target-counter(attr(href),page)}
+.index{columns:2;column-gap:28pt;font-size:10pt}
+.index p{margin:0 0 3pt;text-align:left}
+.index a{color:#111;text-decoration:none}
+.index a::after{content:" " target-counter(attr(href),page)}
+.qr{page-break-before:always}
+.qr table{font-size:9.5pt}
+.qr th,.qr td{padding:3pt 6pt}
+.qr p{margin-bottom:6pt}
+.small{font-size:9.5pt}
+</style></head><body>
+
+<div class="cover">
+<div class="sub">OFFLINE PERSONAL FINANCE</div>
+<div class="rule"></div>
+<h1>MoneyDesk</h1>
+<div class="sub">INSTRUCTION MANUAL</div>
+<div class="rule"></div>
+<p class="tag">Your money, on your desktop —<br>not in someone else's cloud.</p>
+<p class="authors">Brett Bensley and Mark Bensley</p>
+<p class="ver">Version 1.0.1 · December 2026<br>For Windows and Linux (Ubuntu)</p>
+<div class="support">MoneyDesk is free software, dual-licensed under the MIT License and the Apache License, Version 2.0.<br>
+Support our efforts with a contribution: Venmo <b>@Brett-Bensley-2</b>, or
+PayPal <b>https://www.paypal.me/BrettBensley</b> or <b>bdbensley@gmail.com</b>.</div>
+</div>
+
+<div class="toc"><h1>Contents</h1><ul>
+<li><a href="#ch1">Chapter 1 — Welcome to MoneyDesk</a></li>
+<li><a href="#ch2">Chapter 2 — Getting Started</a></li>
+<li><a href="#ch3">Chapter 3 — First Run and the Demo</a></li>
+<li><a href="#ch4">Chapter 4 — Accounts</a></li>
+<li><a href="#ch5">Chapter 5 — The Register</a></li>
+<li><a href="#ch6">Chapter 6 — Cleared Items and Reconciling</a></li>
+<li><a href="#ch7">Chapter 7 — Scheduled Bills and Deposits</a></li>
+<li><a href="#ch8">Chapter 8 — Budgets</a></li>
+<li><a href="#ch9">Chapter 9 — Reports, Chart, Print and CSV</a></li>
+<li><a href="#ch10">Chapter 10 — Importing Bank Files</a></li>
+<li><a href="#ch11">Chapter 11 — Categories and Payees</a></li>
+<li><a href="#ch12">Chapter 12 — Backup and Protecting Your File</a></li>
+<li><a href="#ch13">Chapter 13 — One File, Windows and Linux</a></li>
+<li><a href="#ch14">Chapter 14 — A Worked Example, Start to Finish</a></li>
+<li><a href="#appa">Appendix A — Troubleshooting and Questions</a></li>
+<li><a href="#appb">Appendix B — Glossary</a></li>
+<li><a href="#index">Index</a></li>
+<li><a href="#qr">Quick-Reference Card</a></li>
+<li><a href="#terms">Appendix C — Terms of Use, Disclaimer, and Limitation of Liability</a></li>
+</ul>
+<p class="small">How to use this manual: Chapters 1–3 will have the demo open and
+your first account created in a few minutes. Chapters 4–11 teach one tab at a
+time, in the order the tabs appear across the top of the window. Chapter 14
+walks through a complete month — new account, imported bank file, categories,
+reconcile — from beginning to end. Keep the Quick-Reference Card at the back
+beside your keyboard.</p>
+<p class="small">A note on names: button and tab names are printed <b>like
+this</b>, exactly as they appear on screen. Where the Windows and Linux
+versions use slightly different words for the same button, both are given.
+Dates are written year-month-day (<code>2026-12-23</code>) throughout the
+program, so they sort correctly and never confuse December 3 with March 12.</p>
+</div>
+
+<h1 class="chapter" id="ch1"><span class="chno">CHAPTER 1</span>Welcome to MoneyDesk</h1>
+<p>MoneyDesk is a personal finance program in the classic desktop tradition:
+your accounts, your checkbook register, your bills and budgets, kept on your
+own computer in one file you own. There is no cloud account to create, no
+subscription to renew, and no bank login to hand over. MoneyDesk never
+connects to your bank and never sends anything anywhere. When you want your
+bank's transactions, you download a file from the bank yourself and import it
+(Chapter 10) — you stay in charge of every step.</p>
+<p>Everything you enter lives in a single SQLite database file,
+<code>moneydesk.db</code>. Copy that file and you have copied your whole
+financial history. The Windows version and the Linux version read and write
+exactly the same file, so you can keep your money at the shop on one machine
+and at home on the other (Chapter 13).</p>
+<h2>What MoneyDesk does</h2>
+<ul>
+<li><b>Home.</b> Every account balance, your net worth, a forecast that looks
+ahead through your scheduled bills, and the bills due in the next 7 days with
+overdue ones flagged.</li>
+<li><b>Register.</b> A checkbook-style list for one account at a time, with a
+running balance. Enter, edit and delete transactions; split one receipt
+across categories; transfer money between accounts with both sides kept in
+step.</li>
+<li><b>Scheduled.</b> Recurring bills and income — weekly, biweekly, monthly,
+quarterly or yearly — posted with one click when they come due, or skipped
+once when they don't.</li>
+<li><b>Budgets.</b> Planned against actual, per category, per month, with
+one-month overrides for the months that refuse to be average.</li>
+<li><b>Reports.</b> Spending by category, totals by payee, income against
+expenses by month, and net worth by month — previewed on screen, drawn as a
+bar chart, printed, or exported to CSV.</li>
+<li><b>Import.</b> CSV, QIF and OFX/QFX files from your bank, reviewed row by
+row before anything is written, with duplicates flagged so importing the same
+file twice does no harm.</li>
+<li><b>Reconcile.</b> Compare your cleared balance against the bank statement
+and mark the month reconciled when they agree, the way a paper checkbook was
+balanced.</li>
+</ul>
+<h2>The one idea to learn first: signed amounts</h2>
+<p>MoneyDesk writes every amount with a sign. <b>Positive is money in,
+negative is money out.</b> A paycheck is <code>2850.00</code>; a grocery run
+is <code>-61.42</code>. This one rule runs through the whole program — the
+register, scheduled bills, budgets, imports — and once it clicks, nothing
+else about amounts will surprise you. A credit-card or loan balance you owe
+is therefore negative, and paying the card down moves it toward zero.</p>
+<div class="box"><div class="boxtitle">A word about honesty</div>
+<p>MoneyDesk has <b>no database password</b>. There is no honest encryption
+that both the Windows and Linux versions could share without faking it, so
+none is faked: anyone who can read your <code>.db</code> file can read your
+finances with any SQLite tool. Chapter 12 explains how to protect the file
+properly. MoneyDesk also does not fetch transactions from your bank by
+itself — importing is manual, by design. Everything else described in these
+pages is in the program and works as described.</p></div>
+<h2>Who this manual is for</h2>
+<p>If you kept a checkbook register on paper, or used a desktop finance
+program years ago, you already know how MoneyDesk thinks; skim for the tab
+names and go. If this is your first finance program, start with the demo
+database in Chapter 3 and poke at fictional money until the tabs feel
+familiar. Nothing you do to the demo can hurt your real data — it is a
+separate file.</p>
+
+<h1 class="chapter" id="ch2"><span class="chno">CHAPTER 2</span>Getting Started</h1>
+<div class="box"><div class="boxtitle">Extract the zip first — really</div>
+<p>MoneyDesk arrives as a zip file. <b>Extract it before running
+anything.</b> Double-clicking a program inside a zip makes Windows unpack it
+into a temporary preview folder, where its companion files and your database
+end up in a place that can vanish. Right-click the zip, choose
+<b>Extract All</b>, put the folder somewhere you own — Documents is a good
+home — and run MoneyDesk from there. This is the single most common first-run
+mistake, and it is entirely avoidable.</p></div>
+<h2>Windows</h2>
+<ol>
+<li>Right-click <code>moneydesk-windows-distribution.zip</code> and choose
+<b>Extract All</b>. Extract to a folder you own, such as Documents.</li>
+<li>Open the extracted folder and double-click <b>MoneyDesk.exe</b>. Keep
+<code>MoneyDesk.exe</code>, <code>System.Data.SQLite.dll</code>, and the
+<code>x86\</code> and <code>x64\</code> folders together in that same folder
+— the program will not start without its companions beside it.</li>
+<li>MoneyDesk runs on Windows 7 SP1, Windows 10 and Windows 11. It needs
+.NET Framework 4.8, which Windows 10 and 11 already have built in. On
+Windows 7 SP1, install .NET Framework 4.8 free from Microsoft first.</li>
+</ol>
+<div class="box"><div class="boxtitle">First run on Windows 10/11</div>
+<p>Windows may show a blue "Windows protected your PC" box, because
+MoneyDesk is not code-signed. If you got it from Brett, click <b>More
+info</b>, then <b>Run anyway</b>. That is needed only once per downloaded
+copy.</p></div>
+<h2>Linux (Ubuntu/Debian)</h2>
+<ol>
+<li>Install the Gambas 3 runtime and its database pieces:
+<code>sudo apt install gambas3 gambas3-gb-db gambas3-gb-db-sqlite3</code></li>
+<li>Extract <code>moneydesk-distribution.zip</code> into a folder you own,
+open a terminal there, and run <code>gbr3 moneydesk.gambas</code> for your
+real data, or <code>gbr3 moneydesk.gambas demo</code> for the fictional demo
+database.</li>
+<li>You can also pass a database path directly, as in
+<code>gbr3 moneydesk.gambas /path/to/somefile.db</code>.</li>
+</ol>
+<h2>Where your data lives</h2>
+<p>With no database argument, MoneyDesk opens <code>moneydesk.db</code>
+beside the program if one is already there. Otherwise it creates one in your
+own data folder — <code>%AppData%\MoneyDesk\moneydesk.db</code> on Windows,
+<code>~/moneydesk-data/moneydesk.db</code> on Linux — on first run. On
+Windows you can also use <b>File &gt; Open database...</b> and
+<b>File &gt; New database...</b> at any time; on Linux, <b>File &gt; Open
+another database...</b> does the opening. Chapter 12 covers backing the file
+up, and Chapter 13 covers carrying it between machines.</p>
+
+<h1 class="chapter" id="ch3"><span class="chno">CHAPTER 3</span>First Run and the Demo</h1>
+<p>A brand-new database starts clean: a starter set of categories is seeded
+for you (fully editable later, Chapter 11), there are no accounts, and
+MoneyDesk opens on the Accounts tab so you can add your first account right
+away. That is the correct first move — accounts come before transactions,
+before imports, before everything. Chapter 4 walks through it.</p>
+<p>Before trusting the program with real money, though, take the demo for a
+spin. The included <code>moneydesk-demo.db</code> is entirely fictional: a
+checking account, a savings account and a credit card, about two months of
+transactions including a split receipt and transfers, scheduled bills (the
+rent is deliberately overdue, so you can see how MoneyDesk flags it),
+budgets, and a reconciled month. Open it with <b>File &gt; Open
+database...</b> on Windows, or <code>gbr3 moneydesk.gambas demo</code> on
+Linux. Delete the demo file whenever you like; your real database is a
+different file and starts clean.</p>
+<figure><img src="screenshot-home.png" alt="MoneyDesk Home tab">
+<figcaption>Figure 1 — The Home tab with the demo data: balances, net worth, forecast, and bills due.</figcaption></figure>
+<h2>The Home tab</h2>
+<p>Home is your morning glance. It lists every account with its balance,
+adds them into your <b>net worth</b>, shows a <b>forecast</b> — where your
+combined balance heads over the coming 30 days once scheduled bills and
+deposits are counted (the Linux version also shows 90 days) — and lists
+<b>bills due in the next 7 days</b>, with overdue ones flagged. On Windows
+you can enter or skip a due bill right there with <b>Enter selected</b> and
+<b>Skip selected</b>; on Linux the same jobs live on the Scheduled tab
+(Chapter 7). <b>Refresh</b> redraws the page, and <b>Back up now</b> writes
+a dated backup copy beside your database (Chapter 12).</p>
+<div class="box try"><div class="boxtitle">Try this — in the demo</div>
+<p>Open the demo and find the overdue rent on Home. Then open the
+<b>Register</b> tab, pick <b>Everyday Checking</b>, and click a few rows:
+the entry fields below fill in with each transaction, ready to edit. Find
+the grocery receipt that is split across categories and look at its
+<b>Splits</b> box. Nothing here is real money, so change something and
+change it back.</p></div>
+<h2>The tabs, in order</h2>
+<table>
+<tr><th>Tab</th><th>What it is for</th><th>Chapter</th></tr>
+<tr><td>Home</td><td>Balances, net worth, forecast, bills due</td><td>3</td></tr>
+<tr><td>Register</td><td>One account's transactions, entry and editing</td><td>5–6</td></tr>
+<tr><td>Scheduled</td><td>Recurring bills and income</td><td>7</td></tr>
+<tr><td>Budgets</td><td>Planned against actual by category</td><td>8</td></tr>
+<tr><td>Reports</td><td>Category, payee, income/expense, net worth</td><td>9</td></tr>
+<tr><td>Import</td><td>Bank files: CSV, QIF, OFX/QFX</td><td>10</td></tr>
+<tr><td>Accounts</td><td>Add, edit, close accounts (Windows: Accounts &amp; Categories)</td><td>4</td></tr>
+<tr><td>Categories</td><td>The category tree (Windows: same combined tab)</td><td>11</td></tr>
+</table>
+<p class="small">Windows combines the last two into one <b>Accounts &amp;
+Categories</b> tab and adds an <b>About</b> tab; Linux keeps Accounts and
+Categories as separate tabs. The work is identical either way.</p>
+
+<h1 class="chapter" id="ch4"><span class="chno">CHAPTER 4</span>Accounts</h1>
+<p>An account in MoneyDesk is anything with a balance you want to track: a
+checking account, savings, a credit card, cash in your pocket, a loan you
+owe, an investment account. Add your real accounts first — every other tab
+assumes they exist. In particular, importing a bank file needs an account to
+import <i>into</i>; Chapter 10 explains why MoneyDesk asks for the account
+before the file.</p>
+<h2>Adding an account</h2>
+<ol>
+<li>Go to the <b>Accounts</b> tab (Windows: <b>Accounts &amp;
+Categories</b>).</li>
+<li>Click <b>New account</b> (Windows: fill the fields, then <b>Add
+account</b>).</li>
+<li>Fill in <b>Name</b> — the name you will recognize, such as
+<code>Everyday Checking</code> — and pick a <b>Type</b>: checking, savings,
+creditcard, cash, loan, investment or other.</li>
+<li><b>Institution</b> is optional: the bank's name, for your own
+reference.</li>
+<li>Enter the <b>Opening balance</b> and <b>Opening date</b>. Pick a clean
+starting point — the balance on your most recent statement, dated the
+statement date, is ideal. Everything you enter after that date builds on
+this figure. For a credit card or loan, the opening balance owed is
+negative: a card owing $420.35 opens at <code>-420.35</code>.</li>
+<li>Add a <b>Note</b> if you like, then click <b>Save</b> (Windows:
+<b>Add account</b>).</li>
+</ol>
+<p>The account appears in the list with its current balance, and from now on
+it is offered everywhere an account is chosen: the register, scheduled
+items, and the import destination.</p>
+<h2>Editing, closing and deleting</h2>
+<p>Click an account row to load it into the fields, change what you need,
+and click <b>Save</b> (Windows: <b>Save changes</b>). Tick <b>Closed</b>
+when an account is finished with — it stays in your history and reports but
+stops cluttering the everyday lists. <b>Delete</b> removes an account
+entirely; MoneyDesk asks first, and an account with transactions is better
+closed than deleted, since deleting takes its history with it. When in
+doubt, close.</p>
+<div class="box"><div class="boxtitle">Tip — opening balances that reconcile</div>
+<p>If you plan to import bank files, set the opening balance to the balance
+<i>before</i> the first transaction you will import, dated the day before
+that transaction. Then the imported rows land on the right footing and your
+first reconcile (Chapter 6) has a fair chance of agreeing to the penny.</p></div>
+<div class="box try"><div class="boxtitle">Try this — in the demo</div>
+<p>On the Accounts tab, click each of the demo's accounts in turn —
+Everyday Checking, Rainy Day Savings and Example Visa — and note the opening
+balances. The Visa's is negative, because it is money owed. That sign is the
+whole secret of Chapter 1, working as advertised.</p></div>
+
+<h1 class="chapter" id="ch5"><span class="chno">CHAPTER 5</span>The Register</h1>
+<figure><img src="screenshot-register.png" alt="MoneyDesk Register tab">
+<figcaption>Figure 2 — The Register: one account, date order, running balance, entry fields below.</figcaption></figure>
+<p>The Register is the heart of MoneyDesk: one account at a time, its
+transactions in date order, each row showing the running balance after it.
+Pick the account at the top (<b>Account:</b>); its current <b>Balance</b>
+shows beside it. Click any row and the entry fields below fill in with that
+transaction, ready to edit. The reminder under the fields says it plainly:
+<i>Amount: negative = money out. Click a row to edit it.</i></p>
+<h2>Entering a transaction</h2>
+<ol>
+<li>Pick the account at the top of the Register tab.</li>
+<li>Click <b>New</b> (Windows: <b>New / clear</b>) to clear the entry
+fields.</li>
+<li>Fill in <b>Date</b> (<code>YYYY-MM-DD</code>), <b>Payee</b>, and
+<b>Amount</b> — signed, negative for money out.</li>
+<li>Choose a <b>Category</b> (Chapter 11). When you type a payee MoneyDesk
+has seen before, that payee's last category is offered automatically, so
+repeat bills mostly categorize themselves.</li>
+<li>Add a <b>Memo</b> and <b>Check #</b> if they apply, set <b>Status</b>
+if the item has already cleared (Chapter 6), and click <b>Save</b>
+(Windows: <b>Add</b> for a new transaction, <b>Save changes</b> when editing
+an existing row).</li>
+</ol>
+<p>To fix a mistake, click the row, correct the fields, and save. To remove
+a transaction, click its row and click <b>Delete</b>; MoneyDesk asks before
+deleting. There is no separate "post" step — saving is posting, and the
+running balance and Home tab update at once.</p>
+<h2>Searching</h2>
+<p>Type in the <b>Search</b> box and click <b>Search</b> (Windows:
+<b>Filter</b>) to narrow the register to matching payees and memos — handy
+for "what did we pay the plumber last year?" <b>Clear</b> brings the full
+register back. Searching only changes what is shown; balances always reflect
+the whole account.</p>
+<h2>Splits: one receipt, several categories</h2>
+<p>A warehouse-store receipt is rarely one category. A <b>split</b> divides
+one transaction across categories while keeping it a single register row
+with a single total. On Linux, type the split lines in the <b>Splits</b> box
+as category-and-amount pairs separated by semicolons:</p>
+<p class="mono">Food:Groceries=-61.42; Shopping=-25.00</p>
+<p>for a transaction whose Amount is <code>-86.42</code>. On Windows, use
+<b>Add split row</b> and fill one row per category; the <b>Split total</b>
+keeps score as you go. Either way the rule is the same and MoneyDesk
+enforces it: <b>the split lines must add up to the transaction amount</b>,
+and when splits are present the single Category field is ignored — the
+splits carry the categories. Reports count the split lines, so the $61.42
+lands in groceries and the $25.00 in shopping, exactly as it should.</p>
+<h2>Transfers between accounts</h2>
+<p>Moving money from checking to savings is not income and not spending; it
+is a <b>transfer</b>, and MoneyDesk keeps both sides for you. Enter the
+transaction in the source account as usual (negative amount), tick
+<b>Transfer to</b> (Windows: <b>Transfer to account</b>) and choose the
+destination account. MoneyDesk writes the matching positive entry in the
+other account, linked to the first. Editing or deleting either side fixes
+the other side to match, so the pair can never drift apart. Transfers are
+excluded from income and spending reports — paying your credit card from
+checking does not pretend to be an expense twice.</p>
+<div class="box try"><div class="boxtitle">Try this — in the demo</div>
+<p>In Everyday Checking, find a transfer to Rainy Day Savings and note its
+date and amount. Switch the register to Rainy Day Savings and find the
+matching entry. Then enter a small split transaction of your own — a
+fictional receipt split between Food:Groceries and Shopping — save it, see
+it in the register, and delete it again.</p></div>
+
+<h1 class="chapter" id="ch6"><span class="chno">CHAPTER 6</span>Cleared Items and Reconciling</h1>
+<p>Every transaction carries a status. <b>Uncleared</b> means MoneyDesk
+knows about it but the bank has not shown it yet — the check is still in
+the mail. <b>C</b> means cleared: the bank has it. <b>R</b> means reconciled:
+cleared, and confirmed against a statement. The status shows in the register
+and can be set in the <b>Status</b> field when you enter or edit a
+transaction.</p>
+<h2>Marking items cleared</h2>
+<p>Click a register row and click <b>Toggle cleared</b> to flip its C flag
+on or off. Do this as items appear in your bank's online activity or on a
+statement, and the cleared balance — the sum of everything the bank has
+seen — stays meaningful.</p>
+<h2>Reconciling against a statement</h2>
+<ol>
+<li>Open the Register for the account and mark every transaction on the
+statement cleared, if you have not already.</li>
+<li>Click <b>Reconcile...</b> (Windows: <b>Tools &gt; Reconcile...</b>).</li>
+<li>Enter the <b>statement date</b> and the <b>statement balance</b> exactly
+as printed. On Windows, click <b>Check difference</b>.</li>
+<li>MoneyDesk compares the statement balance with your cleared balance and
+shows the difference. If the difference is zero, choose <b>Mark
+reconciled</b> and every cleared item becomes R — that month is balanced
+and locked into history.</li>
+</ol>
+<p>If the difference is not zero, do not force it. Work the usual suspects
+in order: a transaction on the statement you never entered; an amount typed
+with digits transposed; a deposit entered in the wrong account; an opening
+balance that was off from the start. The difference itself is a clue — a
+difference exactly equal to one transaction usually means that transaction
+is missing or doubled, and a difference divisible by nine often means
+transposed digits. Fix the register, then reconcile again.</p>
+<div class="box"><div class="boxtitle">Why bother reconciling?</div>
+<p>Reconciling is how you know the register is <i>true</i>, not just tidy.
+Once a month is marked R, any later disagreement must live in the newer
+transactions, which makes errors quick to find. The demo database includes
+a reconciled month so you can see R flags in the wild.</p></div>
+
+<h1 class="chapter" id="ch7"><span class="chno">CHAPTER 7</span>Scheduled Bills and Deposits</h1>
+<figure><img src="screenshot-scheduled.png" alt="MoneyDesk Scheduled tab">
+<figcaption>Figure 3 — Scheduled items: the bills and deposits that repeat.</figcaption></figure>
+<p>Rent, utilities, insurance, the paycheck — most money movement repeats.
+A <b>scheduled item</b> remembers the pattern so you never retype it, and so
+the Home forecast can see it coming.</p>
+<h2>Setting one up</h2>
+<ol>
+<li>Go to the <b>Scheduled</b> tab and click <b>New</b> (Windows: fill the
+fields, then <b>Add</b>).</li>
+<li>Give it a <b>Name</b> you will recognize on the due list, pick the
+<b>Account</b>, <b>Payee</b> and <b>Category</b>, and enter the signed
+<b>Amount</b> — negative for a bill, positive for income.</li>
+<li>Choose how often it repeats at <b>Every</b> (Windows:
+<b>Frequency</b>): weekly, biweekly, monthly, quarterly or yearly.</li>
+<li>Set <b>Next</b> (Windows: <b>Next date</b>) to the next date it falls
+due. <b>End</b> (Windows: <b>End date</b>) is optional: an end date stops
+the series when it passes, which suits loans and subscriptions you mean to
+cancel.</li>
+<li>Leave <b>Active</b> ticked and click <b>Save</b> (Windows: <b>Add</b>,
+or <b>Save changes</b> when editing).</li>
+</ol>
+<p>Monthly items clamp to the end of short months: a bill due January 31
+falls on February 28, then returns to the end of March. You do not need a
+separate rule for February.</p>
+<h2>When an item comes due</h2>
+<p>Due and overdue items appear on Home, overdue flagged, and in the
+Scheduled list. Click the item's row, then:</p>
+<ul>
+<li><b>Enter now</b> (Windows: <b>Enter (post + advance)</b>, or <b>Enter
+selected</b> on Home) posts the transaction into the account's register,
+dated the due date, and advances the item to its next occurrence. If the
+real amount differed this month — utilities do that — enter it, then edit
+the posted transaction in the register to the true figure.</li>
+<li><b>Skip once</b> (Windows: <b>Skip (advance only)</b>, or <b>Skip
+selected</b> on Home) advances to the next occurrence without posting
+anything, for the month the bill did not happen.</li>
+</ul>
+<p>Nothing posts itself. MoneyDesk never moves money behind your back; a
+scheduled item waits, flagged if overdue, until you enter or skip it. That
+is deliberate — the register should contain what happened, not what was
+expected.</p>
+<h2>The forecast</h2>
+<p>Home's forecast adds up your balances plus every scheduled item falling
+due in the next 30 days (Linux also shows 90 days), so a thin week two
+paychecks from now is visible while there is still time to do something
+about it. The forecast is only as honest as your scheduled list: enter the
+big recurring items first, and it becomes trustworthy quickly.</p>
+<div class="box try"><div class="boxtitle">Try this — in the demo</div>
+<p>The demo's rent is overdue on purpose. On the Scheduled tab, click the
+Rent row and click <b>Enter now</b>. Watch the transaction appear in the
+Everyday Checking register and the rent advance a month. Then click the
+Paycheck row and try <b>Skip once</b> instead, and see it advance without
+posting. It is fictional money — experiment freely.</p></div>
+
+<h1 class="chapter" id="ch8"><span class="chno">CHAPTER 8</span>Budgets</h1>
+<figure><img src="screenshot-budgets.png" alt="MoneyDesk Budgets tab">
+<figcaption>Figure 4 — Budgets: planned against actual for the month shown.</figcaption></figure>
+<p>The Budgets tab answers one question per category: what did you plan to
+spend this month, and what have you actually spent? Set the <b>Month
+(YYYY-MM)</b>, click <b>Show</b>, and the list shows planned against actual
+for that month. Actuals include split lines and exclude transfers, and a
+parent category's actual includes its subcategories — budget Food as a
+whole, or budget Food:Groceries and Food:Dining Out separately, as suits
+your habits.</p>
+<h2>Setting a budget</h2>
+<ol>
+<li>On the <b>Budgets</b> tab, choose the <b>Category</b>.</li>
+<li>Enter the <b>Planned</b> amount (Windows: <b>Planned amount</b>) as a
+positive figure — the amount you mean to spend, without a minus sign.</li>
+<li>Leave <b>This month only</b> (Windows: <b>Only for the month shown
+(override)</b>) unticked for an every-month budget, or tick it to override
+just the month shown — December gifts, say, without raising every month's
+gift budget.</li>
+<li>Click <b>Set budget</b>. <b>Remove</b> deletes the selected budget.</li>
+</ol>
+<p>A month entry overrides the every-month default for that month only; the
+default returns the following month untouched. Budgets are a measuring
+stick, not a lock: MoneyDesk reports the variance and leaves the decisions
+to you.</p>
+<div class="box try"><div class="boxtitle">Try this — in the demo</div>
+<p>Show the current month, then step the month back and click <b>Show</b>
+again to see a fuller month of actuals. Set a one-month override for a
+category, confirm the other months keep the default, then remove the
+override.</p></div>
+
+<h1 class="chapter" id="ch9"><span class="chno">CHAPTER 9</span>Reports, Chart, Print and CSV</h1>
+<figure><img src="screenshot-reports.png" alt="MoneyDesk Reports tab">
+<figcaption>Figure 5 — Reports: preview, bar chart, print and CSV export.</figcaption></figure>
+<p>Reports turn the register into answers. Pick a report, set the dates,
+click <b>Run</b>, and read the preview; the bar chart draws the same rows
+as bars for a quicker glance. Transfers never count as income or spending
+in any report.</p>
+<table>
+<tr><th>Report</th><th>What it shows</th></tr>
+<tr><td>Spending by category</td><td>Where the money went, split lines counted in their own categories. Tick <b>Roll up to parent</b> to fold subcategories into their parents.</td></tr>
+<tr><td>By payee</td><td>Totals per payee — what each store, utility or person received over the period.</td></tr>
+<tr><td>Income vs expenses</td><td>Money in against money out, month by month, with the difference.</td></tr>
+<tr><td>Net worth</td><td>All accounts added together at each month end — the long view of whether you are getting ahead.</td></tr>
+</table>
+<p>Set <b>From</b> and <b>To</b> dates (<code>YYYY-MM-DD</code>) before
+running; MoneyDesk starts you with a recent span and today as the end date.
+The Windows version also offers income by category in its report list.</p>
+<h2>Printing and exporting</h2>
+<ul>
+<li><b>Print...</b> sends the report preview to your printer — the
+month-end page for the folder, or the year summary for tax time.</li>
+<li><b>Export CSV...</b> writes the report as a comma-separated file that
+any spreadsheet can open, for sorting, charting or handing to an
+accountant.</li>
+</ul>
+<p>Run the report first, look at the preview, then print or export what you
+see. If a figure looks wrong, it is almost always a transaction in the
+wrong category — find it with register Search (Chapter 5), fix its category,
+and run the report again.</p>
+<div class="box try"><div class="boxtitle">Try this — in the demo</div>
+<p>Run <b>Spending by category</b> over the demo's full span, first plain,
+then with <b>Roll up to parent</b> ticked, and compare the Food figures.
+Then run <b>Net worth</b> and watch the month ends climb or dip.</p></div>
+
+<h1 class="chapter" id="ch10"><span class="chno">CHAPTER 10</span>Importing Bank Files</h1>
+<p>Typing every transaction by hand is honest work, but your bank already
+has the list. Download a file from the bank's website — CSV, QIF, or
+OFX/QFX, whichever it offers — and MoneyDesk reads it in, shows you every
+row for review, and writes nothing until you say so. MoneyDesk itself never
+logs into your bank; the file travels from the bank to you to MoneyDesk,
+under your hand the whole way.</p>
+<h2>First: an account to import into</h2>
+<p>An imported transaction has to land somewhere, so the account comes
+before the file. If you open the Import tab before adding any account,
+MoneyDesk 1.0.1 stops you kindly and says so:</p>
+<p class="mono">"Add an account first (Accounts tab), then import into it."</p>
+<p>That is not an error; it is the program pointing at the missing first
+step. Add the account on the Accounts tab (Chapter 4) — with an opening
+balance dated before the file's first transaction — come back to Import,
+and pick the account at <b>Import into:</b> (Windows: <b>Into
+account:</b>). If accounts exist and none is selected, the first account is
+picked for you; check that it is the right one before importing, because a
+checking file imported into savings is tedious to unpick.</p>
+<h2>Importing, step by step</h2>
+<ol>
+<li>Download the file from your bank and remember where it landed — usually
+your Downloads folder.</li>
+<li>On the <b>Import</b> tab, choose the account at <b>Import into:</b>.</li>
+<li>Click <b>Open file...</b> (Windows: <b>Browse...</b>, then <b>Load</b>)
+and pick the bank file. MoneyDesk reads it and fills the review grid:
+date, payee, amount, memo, check number, category, and a duplicate flag
+where a row matches something already in the account.</li>
+<li>Review the grid. Nothing has been written yet. If the columns look
+wrong — dates in the payee column, amounts missing — see the CSV mapping
+section below.</li>
+<li>Click <b>Import these rows</b> (Windows: <b>Import checked rows</b>).
+MoneyDesk reports how many transactions were imported into the account, and
+they appear in the register ready to categorize and reconcile.</li>
+</ol>
+<h2>CSV files and column mapping</h2>
+<p>CSV is the plainest format and the least standardized: every bank names
+its columns differently. MoneyDesk guesses which column is which from the
+header row and shows its guesses in the mapping boxes: <b>Date col</b>,
+<b>Payee col</b>, <b>Amount col</b>, <b>Debit col</b> and <b>Credit col</b>
+(Windows adds memo and check column mapping). It also copes with the
+common variations: preamble lines before the header, no header row at
+all, semicolon or tab delimiters, and headings like “Withdrawal Amount /
+Deposit Amount” or “Money Out / Money In”. Amounts may come as one
+signed column, or as a debit/credit pair where debit is money out;
+MoneyDesk handles either. If the guess is wrong, correct the boxes and
+click <b>Re-read CSV</b> (Windows: adjust, then <b>Load</b> again) and
+review the fresh grid. Dates may be <code>YYYY-MM-DD</code> or
+<code>M/D/YYYY</code>, with a time after them if the bank adds one;
+amounts may carry dollar signs, commas, accounting parentheses, a
+trailing minus, or DR/CR; quoted fields are honoured. If a file loads
+no rows, MoneyDesk says so and points at the mapping boxes — check
+those first.</p>
+<h2>QIF and OFX/QFX files</h2>
+<p>QIF and OFX/QFX need no mapping — their fields are labeled inside the
+file. QIF split lines are not imported as splits; the transaction total is
+imported (on Windows the split detail is folded into the memo), and a
+category name in the file that you do not have yet is created for you.
+OFX/QFX files carry a bank reference number (the FITID) for each
+transaction, which MoneyDesk keeps as that row's duplicate-detection key —
+the strongest protection against importing the same month twice.</p>
+<h2>Duplicates</h2>
+<p>A row is flagged <b>DUPLICATE</b> when the account already holds a
+transaction with the same date, amount and payee, or the same OFX FITID.
+Flagged rows are skipped by default — on Windows they arrive unchecked in
+the review grid — so re-importing an overlapping file is safe: the overlap
+is recognized and left out. Tick <b>Include duplicates</b> only when you
+are sure a flagged row is genuinely a second, identical purchase — two
+identical coffees on the same day do happen — and even then, check the
+register afterwards.</p>
+<h2>After importing</h2>
+<p>Imported rows take their category from the file's category column when
+it matches one of yours, otherwise from the payee's remembered category,
+otherwise none. Sweep the register for uncategorized rows, fix them once,
+and the payee memory makes next month's import cleaner. Then reconcile
+against the statement (Chapter 6) while the month is fresh.</p>
+<div class="box"><div class="boxtitle">Honest limits of import</div>
+<p>Real banks vary. An unusual date style or amounts written as words
+will not import cleanly, and no program can guess every bank's dialect.
+If your bank's file imports wrong, the header row is the clue that
+teaches MoneyDesk your bank's layout — keep it handy when asking for
+help. And remember import is manual by design: MoneyDesk will never
+fetch from your bank on its own.</p></div>
+
+<h1 class="chapter" id="ch11"><span class="chno">CHAPTER 11</span>Categories and Payees</h1>
+<p>Categories are how reports and budgets make sense of the register.
+MoneyDesk categories have two levels, written with a colon:
+<code>Food:Groceries</code> and <code>Food:Dining Out</code> are children of
+<code>Food</code>. Budget or report at either level — a parent's figures
+always include its children.</p>
+<h2>Working with categories</h2>
+<ol>
+<li>Go to the <b>Categories</b> tab (Windows: <b>Accounts &amp;
+Categories</b>).</li>
+<li>Click <b>New category</b> (Windows: fill the fields, then <b>Add
+category</b>), type the <b>Name</b>, and pick a <b>Parent</b> if it is a
+subcategory, or none for a top-level category.</li>
+<li>Set the <b>Kind</b>: expense or income. Salary and interest are income;
+nearly everything else is expense.</li>
+<li>Click <b>Save</b> (Windows: <b>Add category</b>, or <b>Save
+changes</b> when editing).</li>
+</ol>
+<p>A starter set — Salary, Interest, Housing with Rent/Mortgage and
+Utilities under it, Food with Groceries and Dining Out, Transportation,
+Insurance, Health, Shopping, and more — is seeded in every new database and
+is fully editable: rename, reparent, add your own. Tick <b>Hidden</b> to
+retire a category from the pick lists while keeping its history; a category
+that transactions already use can be hidden but not deleted, because
+deleting it would orphan those transactions' meaning. <b>Delete</b> is for
+categories nothing uses yet — a typo, an experiment.</p>
+<h2>Payees remember</h2>
+<p>Every payee you enter is remembered along with the last category you
+gave it. Type the payee again — in the register or arriving by import — and
+that category is offered automatically. There is no payee list to maintain;
+the memory builds itself as you work, and correcting a category once
+teaches it for next time. Consistent payee spelling pays off here:
+<code>City Electric</code> every month learns faster than three variations
+of the same name.</p>
+
+<h1 class="chapter" id="ch12"><span class="chno">CHAPTER 12</span>Backup and Protecting Your File</h1>
+<p>Your whole financial history is one file. That is the point — and also
+the risk. This chapter is short and worth reading twice.</p>
+<h2>Backing up</h2>
+<p>Click <b>Back up now</b> on the Home tab, or <b>File &gt; Back up
+database now</b> (Windows: <b>File &gt; Back up now</b>). MoneyDesk writes
+a dated copy beside your database, named like
+<code>moneydesk-backup-20261223-141500.db</code>, and tells you where it
+landed. A backup beside the original protects you from mistakes — a bad
+import, a wrong deletion — but not from a dead drive. Copy backups
+somewhere else too, now and then: a USB stick, another drive, wherever you
+keep important files. A monthly rhythm, after reconciling, suits most
+people.</p>
+<p>Restoring is just opening: point MoneyDesk at the backup file with
+<b>File &gt; Open database...</b> (Linux: <b>File &gt; Open another
+database...</b>, or pass the path on the command line) and you are looking
+at your money as of that date. To make a backup your live file again, copy
+it over <code>moneydesk.db</code> while MoneyDesk is closed.</p>
+<h2>Protecting the file — honestly</h2>
+<p>MoneyDesk has <b>no database password</b>, and this manual will not
+pretend otherwise. There is no honest encryption that both the Windows and
+Linux versions could share without faking it, so none is faked. The
+database is plain SQLite: anyone who can read the file can read your
+finances with any SQLite tool. Protect it the way you protect other
+important files:</p>
+<ul>
+<li>a password on your computer account, and locking the screen when you
+walk away;</li>
+<li>disk encryption if your system offers it — BitLocker on Windows, the
+encrypted-install option on Ubuntu;</li>
+<li>backups kept somewhere private, not on a shared drive the whole office
+can browse.</li>
+</ul>
+<p>If that is not enough for your situation, MoneyDesk is the wrong tool —
+better to know now than later. What MoneyDesk does guarantee is the other
+direction: it never sends your data anywhere, never phones home, and works
+entirely offline. The file is yours, with everything that implies, good and
+bad.</p>
+<div class="box try"><div class="boxtitle">Try this</div>
+<p>With the demo open, click <b>Back up now</b> and read the message saying
+where the backup was written. Find the file in your file manager. That is
+the whole backup procedure — now do it with your real database, and copy
+the backup somewhere safe.</p></div>
+
+<h1 class="chapter" id="ch13"><span class="chno">CHAPTER 13</span>One File, Windows and Linux</h1>
+<p>The Windows and Linux versions of MoneyDesk share one database format
+exactly — same tables, same signed cents, same dates. A
+<code>.db</code> file written on one opens on the other with nothing to
+convert. Keep the file on a USB stick, copy it between machines, or place
+it on a network drive both machines can reach.</p>
+<p>One rule makes sharing safe: <b>one writer at a time</b>. Open the file
+on one machine, work, close MoneyDesk, then open it on the other. Two
+copies writing at the exact same moment over a network share can corrupt
+any database, and MoneyDesk is no exception. Taking turns is fine and is
+how the program is meant to be shared.</p>
+<p>Because the file is plain SQLite, you are never locked in. Any SQLite
+tool can inspect or rescue your data; amounts are stored as integer cents
+with a sign, dates as <code>YYYY-MM-DD</code> text. If MoneyDesk vanished
+tomorrow, your history would still be readable — which is more than most
+finance services can say.</p>
+
+<h1 class="chapter" id="ch14"><span class="chno">CHAPTER 14</span>A Worked Example, Start to Finish</h1>
+<p>Here is a complete first month, the way it actually goes: a new checking
+account, a bank file imported into it, categories tidied, and the month
+reconciled. Follow along with your own figures, or rehearse in a throwaway
+database first.</p>
+<h2>Step 1 — Create the account</h2>
+<ol>
+<li>Start MoneyDesk. A new database opens on the Accounts tab, categories
+seeded, no accounts yet.</li>
+<li>Click <b>New account</b>. Name it <code>Everyday Checking</code>, type
+<code>checking</code>, institution your bank's name.</li>
+<li>Opening balance: the balance on your latest statement <i>before</i> the
+month you are about to import — say <code>1240.18</code> — with the opening
+date set to the day before that month begins.</li>
+<li>Click <b>Save</b>. Home now shows the account and a net worth of
+$1,240.18.</li>
+</ol>
+<h2>Step 2 — Import the bank file</h2>
+<ol>
+<li>Download last month's transactions from your bank as CSV (or QIF, or
+OFX/QFX — whichever it offers) into your Downloads folder.</li>
+<li>On the <b>Import</b> tab, confirm <b>Import into:</b> says Everyday
+Checking.</li>
+<li>Click <b>Open file...</b> and pick the downloaded file. Review the
+grid: dates, payees and signed amounts should read sensibly, money out
+negative.</li>
+<li>If a column landed wrong, fix the mapping boxes and click <b>Re-read
+CSV</b>. When the grid reads true, click <b>Import these rows</b> and note
+the count MoneyDesk reports.</li>
+</ol>
+<h2>Step 3 — Categorize</h2>
+<ol>
+<li>Open the <b>Register</b> for Everyday Checking. Rows the bank file or
+payee memory could categorize already carry categories; the rest are
+blank.</li>
+<li>Click each blank row, choose its category, and save. Groceries to
+Food:Groceries, the electric bill to Housing:Utilities, the paycheck to
+Salary. Each correction teaches the payee memory for next month.</li>
+<li>For the warehouse receipt, split it: Amount <code>-86.42</code>, Splits
+<code>Food:Groceries=-61.42; Shopping=-25.00</code>. The lines add up to
+the total, so MoneyDesk accepts them.</li>
+</ol>
+<h2>Step 4 — Add the recurring items</h2>
+<ol>
+<li>On <b>Scheduled</b>, add the rent (monthly, negative), the electric
+bill (monthly), and the paycheck (biweekly, positive), each with its next
+due date.</li>
+<li>Look at <b>Home</b>: the forecast now sees those items coming, and
+anything due within 7 days is listed, overdue flagged.</li>
+</ol>
+<h2>Step 5 — Reconcile the month</h2>
+<ol>
+<li>In the Register, click each imported row that appears on the statement
+and <b>Toggle cleared</b> — or trust that imported rows are on the
+statement and clear them as you check them off.</li>
+<li>Click <b>Reconcile...</b>, enter the statement date and ending balance,
+and compare. A zero difference earns <b>Mark reconciled</b>; the month's
+rows become R.</li>
+<li>If the difference is not zero, hunt it with Chapter 6's suspects before
+marking anything.</li>
+</ol>
+<h2>Step 6 — Look at the month, then back up</h2>
+<ol>
+<li>On <b>Reports</b>, run <b>Spending by category</b> for the month and
+<b>Income vs expenses</b>. Print or export anything you want to keep.</li>
+<li>Set next month's budgets on the <b>Budgets</b> tab while the figures
+are in front of you.</li>
+<li>Click <b>Back up now</b> on Home, and copy the dated backup somewhere
+safe. Month one is done — and next month, the import will categorize most
+of itself.</li>
+</ol>
+
+<h1 class="chapter" id="appa"><span class="chno">APPENDIX A</span>Troubleshooting and Questions</h1>
+<h3>"Add an account first (Accounts tab), then import into it."</h3>
+<p>You opened a bank file before creating any account, so there was nowhere
+for the transactions to land. This friendly prompt is new in version 1.0.1;
+earlier, the same situation produced a bare error dialog. Add the account
+(Chapter 4), return to Import, and open the file again. The companion
+message on the Register tab — "Add an account first (Accounts tab)." —
+means the same thing when saving a transaction with no account to save it
+in.</p>
+<h3>MoneyDesk will not start on Windows</h3>
+<p>Check the company it keeps: <code>MoneyDesk.exe</code>,
+<code>System.Data.SQLite.dll</code>, and the <code>x86\</code> and
+<code>x64\</code> folders must sit together in the same extracted folder.
+If you are running from inside the zip or a temporary preview folder,
+extract the zip properly first (Chapter 2) — that also keeps your database
+out of a folder Windows may clean away.</p>
+<h3>"Windows protected your PC"</h3>
+<p>MoneyDesk is not code-signed. If your copy came from Brett, click
+<b>More info</b>, then <b>Run anyway</b>. Once per downloaded copy is
+enough.</p>
+<h3>My balance is wrong</h3>
+<p>Work backwards. Is the opening balance and date right (Chapter 4)? Is a
+transaction in the wrong account, entered twice, or missing? Did a transfer
+get entered as plain income in one account and plain spending in the other,
+instead of as a transfer (Chapter 5)? Reconciling against the last good
+statement (Chapter 6) narrows the search to the transactions since.</p>
+<h3>The import grid looks scrambled</h3>
+<p>The column guess missed. Correct the mapping boxes — Date, Payee,
+Amount, or the Debit/Credit pair — and click <b>Re-read CSV</b> (Windows:
+<b>Load</b> again). If amounts show positive for purchases, your bank may
+write money out as a positive debit column; mapping it as <b>Debit col</b>
+rather than <b>Amount col</b> fixes the sign. A CSV with no header row
+cannot be mapped; add a header line naming the columns, or ask your bank
+for QIF or OFX instead.</p>
+<h3>Everything imported twice</h3>
+<p>Duplicates are flagged and skipped by default, so this usually means
+<b>Include duplicates</b> was ticked, or the second file's payees differ
+slightly from the first (banks do reword pending transactions when they
+post). Delete the doubled rows in the register, or restore the backup from
+before the import (Chapter 12) and import once, carefully.</p>
+<h3>"Amount is not a number"</h3>
+<p>The Amount field holds something MoneyDesk cannot read as money — a
+letter, a stray comma in the wrong place, or a blank. Amounts are plain
+signed numbers like <code>-61.42</code>: no dollar sign needed, minus for
+money out.</p>
+<h3>"Click a register row first."</h3>
+<p><b>Delete</b>, <b>Toggle cleared</b> and their kin act on the selected
+row. Click the transaction in the list first, then the button. The
+Scheduled, Accounts and Categories tabs give the same reminder in their
+own words.</p>
+<h3>Can I put a password on my data?</h3>
+<p>No — honestly, and by design. Chapter 12 explains why, and how to
+protect the file with your computer account password and disk encryption
+instead.</p>
+<h3>Does MoneyDesk connect to my bank?</h3>
+<p>Never. It has no bank login, no cloud, and no network activity at all.
+Importing is a file you download and hand to it (Chapter 10).</p>
+<h3>Can two people use it at once?</h3>
+<p>Take turns. One writer at a time on a shared file is safe; two at the
+exact same moment can corrupt the database (Chapter 13).</p>
+
+<h1 class="chapter" id="appb"><span class="chno">APPENDIX B</span>Glossary</h1>
+<table>
+<tr><th>Term</th><th>Meaning</th></tr>
+<tr><td>Account</td><td>Anything with a balance you track: checking, savings, credit card, cash, loan, investment.</td></tr>
+<tr><td>Actual</td><td>What was really spent in a category during a month, as opposed to the planned budget.</td></tr>
+<tr><td>Budget</td><td>A planned amount for a category, either every month or as a one-month override.</td></tr>
+<tr><td>Cleared (C)</td><td>The bank has shown this transaction. Marked with Toggle cleared.</td></tr>
+<tr><td>CSV</td><td>Comma-separated values: a plain-text table, the commonest bank download. Needs a header row.</td></tr>
+<tr><td>Duplicate</td><td>An import row matching an existing transaction's date, amount and payee, or its OFX FITID. Flagged and skipped by default.</td></tr>
+<tr><td>FITID</td><td>The bank's reference number for a transaction in an OFX/QFX file; MoneyDesk's strongest duplicate key.</td></tr>
+<tr><td>Forecast</td><td>Home's look ahead: current balances plus scheduled items due in the coming 30 days (90 on Linux).</td></tr>
+<tr><td>Net worth</td><td>All account balances added together. Credit-card and loan balances owed count negative.</td></tr>
+<tr><td>OFX/QFX</td><td>Bank file formats with labeled fields; no column mapping needed on import.</td></tr>
+<tr><td>Opening balance</td><td>The balance an account starts from in MoneyDesk, on its opening date. Everything after builds on it.</td></tr>
+<tr><td>Payee</td><td>Who money went to or came from. MoneyDesk remembers each payee's last category.</td></tr>
+<tr><td>QIF</td><td>An older bank file format with labeled records; no column mapping needed on import.</td></tr>
+<tr><td>Reconciled (R)</td><td>Cleared and confirmed against a statement whose balance agreed. The month is balanced.</td></tr>
+<tr><td>Register</td><td>One account's transactions in date order with a running balance, checkbook style.</td></tr>
+<tr><td>Roll up</td><td>Folding subcategory figures into their parent category in a report or budget.</td></tr>
+<tr><td>Scheduled item</td><td>A recurring bill or deposit MoneyDesk reminds you about; you enter or skip each occurrence.</td></tr>
+<tr><td>Signed amount</td><td>Positive is money in, negative is money out — the rule behind every figure in MoneyDesk.</td></tr>
+<tr><td>Split</td><td>One transaction divided across categories; the lines must add up to the transaction amount.</td></tr>
+<tr><td>SQLite</td><td>The database format of your one .db file; readable by any SQLite tool, shared by both MoneyDesk versions.</td></tr>
+<tr><td>Transfer</td><td>Money moved between your own accounts; both sides kept in step, excluded from income and spending.</td></tr>
+</table>
+
+<h1 class="chapter" id="index"><span class="chno">INDEX</span>Index</h1>
+<div class="index">
+<p><a href="#ch4">Accounts, adding</a></p>
+<p><a href="#ch4">Accounts, closing and deleting</a></p>
+<p><a href="#ch12">Backup</a></p>
+<p><a href="#ch7">Bills due list</a></p>
+<p><a href="#ch8">Budgets</a></p>
+<p><a href="#ch11">Categories</a></p>
+<p><a href="#ch9">Chart, bar</a></p>
+<p><a href="#ch6">Cleared items</a></p>
+<p><a href="#ch10">Column mapping, CSV</a></p>
+<p><a href="#ch9">CSV export</a></p>
+<p><a href="#ch10">CSV import</a></p>
+<p><a href="#ch3">Demo database</a></p>
+<p><a href="#ch10">Duplicates, import</a></p>
+<p><a href="#ch2">Extracting the zip</a></p>
+<p><a href="#ch10">FITID</a></p>
+<p><a href="#ch7">Forecast</a></p>
+<p><a href="#ch3">Home tab</a></p>
+<p><a href="#ch10">Importing bank files</a></p>
+<p><a href="#ch2">Installing, Linux</a></p>
+<p><a href="#ch2">Installing, Windows</a></p>
+<p><a href="#ch13">Linux and Windows, sharing</a></p>
+<p><a href="#ch3">Net worth</a></p>
+<p><a href="#ch10">OFX/QFX import</a></p>
+<p><a href="#ch4">Opening balance</a></p>
+<p><a href="#ch12">Password, none — honestly</a></p>
+<p><a href="#ch11">Payees, remembered categories</a></p>
+<p><a href="#ch9">Printing reports</a></p>
+<p><a href="#ch10">QIF import</a></p>
+<p><a href="#ch6">Reconciling</a></p>
+<p><a href="#ch5">Register</a></p>
+<p><a href="#ch9">Reports</a></p>
+<p><a href="#ch7">Scheduled bills and deposits</a></p>
+<p><a href="#ch5">Searching the register</a></p>
+<p><a href="#ch1">Signed amounts</a></p>
+<p><a href="#ch2">SmartScreen</a></p>
+<p><a href="#ch5">Splits</a></p>
+<p><a href="#ch12">SQLite file</a></p>
+<p><a href="#ch5">Transfers</a></p>
+<p><a href="#appa">Troubleshooting</a></p>
+<p><a href="#ch14">Worked example</a></p>
+</div>
+
+<div class="qr" id="qr">
+<h1 class="chapter" style="page-break-before:avoid"><span class="chno">KEEP BESIDE THE KEYBOARD</span>Quick-Reference Card</h1>
+<p><b>The one rule:</b> positive is money in, negative is money out.
+Credit-card and loan balances owed are negative.</p>
+<table>
+<tr><th>Job</th><th>Where</th><th>How</th></tr>
+<tr><td>See where you stand</td><td>Home</td><td>Balances, net worth, forecast, bills due in 7 days</td></tr>
+<tr><td>Add an account</td><td>Accounts</td><td>New account → name, type, opening balance/date → Save</td></tr>
+<tr><td>Enter a transaction</td><td>Register</td><td>Pick account → New → date, payee, signed amount, category → Save</td></tr>
+<tr><td>Edit or delete</td><td>Register</td><td>Click the row → fix fields → Save; or Delete</td></tr>
+<tr><td>Split a receipt</td><td>Register</td><td>Splits: <span class="mono">Food:Groceries=-61.42; Shopping=-25.00</span> (must add up to Amount)</td></tr>
+<tr><td>Move money between accounts</td><td>Register</td><td>Tick Transfer to, choose destination; both sides stay in step</td></tr>
+<tr><td>Mark cleared</td><td>Register</td><td>Click row → Toggle cleared</td></tr>
+<tr><td>Balance against statement</td><td>Register</td><td>Reconcile... → statement date and balance → Mark reconciled at zero difference</td></tr>
+<tr><td>Set up a recurring bill</td><td>Scheduled</td><td>New → name, account, amount, Every, Next date → Save</td></tr>
+<tr><td>Pay a due bill</td><td>Scheduled / Home</td><td>Enter now posts and advances; Skip once advances only</td></tr>
+<tr><td>Plan a category</td><td>Budgets</td><td>Category + Planned → Set budget; tick This month only for an override</td></tr>
+<tr><td>See where it went</td><td>Reports</td><td>Pick report, From/To → Run → Print... or Export CSV...</td></tr>
+<tr><td>Import a bank file</td><td>Import</td><td>Account first → Import into → Open file... → review → Import these rows</td></tr>
+<tr><td>Fix CSV columns</td><td>Import</td><td>Correct the col boxes → Re-read CSV</td></tr>
+<tr><td>Back up</td><td>Home / File</td><td>Back up now; copy the dated .db somewhere safe</td></tr>
+</table>
+<p class="small"><b>Remember:</b> extract the zip before running; the account
+comes before the import; duplicates are skipped unless you tick Include
+duplicates; there is no database password — protect the file itself; one
+writer at a time when sharing between Windows and Linux.
+MoneyDesk 1.0.1 · Brett Bensley and Mark Bensley · Support: Venmo
+<b>@Brett-Bensley-2</b>, PayPal <b>https://www.paypal.me/BrettBensley</b> or
+<b>bdbensley@gmail.com</b>.</p>
+</div>
+
+<h1 class="chapter" id="terms"><span class="chno">APPENDIX C</span>Terms of Use, Disclaimer, and Limitation of Liability</h1>
+<p><b>1. Acceptance.</b> By installing, copying, or using MoneyDesk, you accept these terms. If you do not accept them, do not use the program. These terms apply to every copy, including copies you share with others, so pass them along with the program. MoneyDesk&#x27;s source code is dual-licensed under the MIT License and the Apache License, Version 2.0 (see LICENSE-MIT and LICENSE-APACHE); those licenses govern your rights in the source code, and these terms supplement them for use of the program and do not limit any rights the licenses grant you. If these terms and a license conflict as to the source code, the license governs.</p>
+<p><b>2. Provided &quot;as is&quot; - no warranty.</b> MoneyDesk is provided &quot;as is&quot; and &quot;as available,&quot; free of charge, with no warranty of any kind, express or implied, including any implied warranty of merchantability, fitness for a particular purpose, accuracy, or non-infringement. The authors do not promise that the program is error-free, that it will meet your needs, that it will work with your computer, printer, saw, or other equipment or services, or that defects will be corrected. Software can contain mistakes even after careful testing, and you use it at your own risk.</p>
+<p><b>3. Verify before you rely on it.</b> You are responsible for checking everything the program calculates or records before you rely on it: account balances, transactions, categories, splits and transfers, scheduled bills and deposits, budgets, reconciliation figures, imported bank-file entries, and every report, including any figures you use for taxes. Imported files can contain duplicates or entries the program reads differently than your bank intended; review imports before accepting them, and confirm balances and tax figures against your bank statements and your own records.</p>
+<p><b>4. Backups are your responsibility.</b> Back up your data file regularly, keep copies somewhere other than the computer the program runs on (for example a USB flash drive or another computer), and test that a backup actually restores before you need it. A backup you have never tested may not save you. The authors are not responsible for lost, corrupted, or overwritten data, however it happens - program error, computer or drive failure, power loss, theft, accident, or misuse. If losing the data would hurt you, your backup routine is the protection, not this program.</p>
+<p><b>5. Security and passwords.</b> You are responsible for who can reach the computer and the data file. The data file holds your financial records and has no password of its own; keep the computer, the data file, and every backup private and protected with your own passwords and physical security. Anyone who can open the data file can read and change it.</p>
+<p><b>6. Proper use.</b> Use the program only for lawful purposes and only with data you have the right to hold. Do not use it to defraud anyone, evade taxes, or misrepresent your finances. You are responsible for your own records, filings, and dealings with your bank and tax authorities, and for complying with the laws that apply to you, including tax and privacy laws.</p>
+<p><b>7. No professional advice.</b> MoneyDesk is a record-keeping tool, not an accountant, tax advisor, lawyer, or other professional. Nothing in the program, its manual, or its reports is tax, accounting, legal, or other professional advice. For advice about your situation, consult a qualified professional.</p>
+<p><b>8. Limitation of liability.</b> To the fullest extent permitted by law, the authors (Brett Bensley and Mark Bensley) and Bensley Computers are not liable for any damages arising from the use of, or inability to use, this program - including lost profits, lost or corrupted data, overdraft or late fees, tax penalties or interest, amounts owed to or by others, or any indirect, incidental, consequential, or punitive damages - even if advised such damages were possible. If liability cannot be excluded entirely, it is limited to the amount you paid for the program, which may be nothing. Some places do not allow certain warranty exclusions or liability limits, so parts of these terms may not apply to you; the rest still applies.</p>
+<p><b>9. Support and updates.</b> Support, fixes, and updates are offered, if at all, as a courtesy and may be changed or stopped at any time. Voluntary contributions toward the effort do not create a warranty, a support contract, or any other obligation.</p>
+<p><b>10. About these terms.</b> These terms are written in plain English to state clearly who bears which risk; they are not legal advice and do not guarantee any particular legal outcome. If you need terms reviewed for your business, or if any part of these terms is unclear, consult your own attorney.</p>
+</body></html>

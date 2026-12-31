@@ -1,0 +1,1370 @@
+' Gambas class file
+' MoneyDesk — Copyright (c) 2026 Brett Bensley and Mark Bensley.
+' Dual-licensed under the MIT License and the Apache License, Version 2.0.
+' FMain - MoneyDesk main window. The layout lives in FMain.form
+' (designer-built: Home | Register | Scheduled | Budgets | Reports |
+' Import | Accounts | Categories tabs): open it in the Gambas IDE
+' and rearrange controls as you like. This class only holds
+' behaviour. All data access and rules go through Data.module /
+' Logic.module (GUI-free, unit-tested in tests/). Non-visual
+' objects created in code: the Printer and one Timer (screenshot
+' mode).
+'
+' MoneyDesk - your money, on your desktop, not in someone else's
+' cloud. Authors: Brett Bensley and Mark Bensley. Support the
+' effort: Venmo @Brett-Bensley-2, PayPal
+' https://www.paypal.me/BrettBensley or bdbensley@gmail.com.
+'
+' Command line:
+'   moneydesk [datafile.db]       open that database
+'   moneydesk demo                open moneydesk-demo.db beside program
+'   moneydesk --seed-demo <path>  write demo database to <path>, exit
+'   moneydesk --report <type> [db]  print a report (category, payee,
+'                                 income-expense, networth) and exit
+'   moneydesk FILE --tab=N --screenshot=OUT.png   (verification hook)
+
+Private prn As Printer
+Private tmrShot As Timer
+Private sShotPath As String = ""
+
+Private aAccountIds As Integer[]
+Private aCategoryIds As Integer[]
+Private aParentIds As Integer[]
+Private aRegIds As Integer[]
+Private aSchedIds As Integer[]
+Private aAcctRowIds As Integer[]
+Private aCatRowIds As Integer[]
+Private iEditTxn As Integer = 0
+Private iEditSched As Integer = 0
+Private iEditAcct As Integer = 0
+Private iEditCat As Integer = 0
+Private bLoading As Boolean = False
+Private aImportRows As Variant[]
+Private sImportText As String = ""
+Private sImportFormat As String = ""
+Private sImportPath As String = ""
+Private aChartLabels As String[]
+Private aChartValues As Variant[]
+Private aPrintLines As String[]
+Private sSplitErr As String = ""
+
+Public Sub _new()
+  prn = New Printer As "prn"
+  tmrShot = New Timer As "tmrShot"
+  tmrShot.Delay = 1000
+  aAccountIds = New Integer[]
+  aCategoryIds = New Integer[]
+  aParentIds = New Integer[]
+  aRegIds = New Integer[]
+  aSchedIds = New Integer[]
+  aAcctRowIds = New Integer[]
+  aCatRowIds = New Integer[]
+  aImportRows = New Variant[]
+  aChartLabels = New String[]
+  aChartValues = New Variant[]
+  aPrintLines = New String[]
+End
+
+' ---------------------------------------------------------------- startup
+Public Sub Form_Open()
+  Dim sDbArg As String = "", sDemo As String = "", sReport As String = ""
+  Dim iTab As Integer = 0, i As Integer
+  For i = 1 To Application.Args.Count - 1
+    Dim sArg As String = Application.Args[i]
+    If sArg = "--seed-demo" And i < Application.Args.Count - 1 Then
+      sDemo = Application.Args[i + 1]
+      i += 1
+    Else If Left(sArg, 12) = "--seed-demo=" Then
+      sDemo = Mid(sArg, 13)
+    Else If sArg = "--demo" And i < Application.Args.Count - 1 Then
+      sDemo = Application.Args[i + 1]
+      i += 1
+    Else If sArg = "--report" And i < Application.Args.Count - 1 Then
+      sReport = Application.Args[i + 1]
+      i += 1
+    Else If Left(sArg, 9) = "--report=" Then
+      sReport = Mid(sArg, 10)
+    Else If Left(sArg, 6) = "--tab=" Then
+      iTab = CInt(Logic.SafeVal(Mid(sArg, 7)))
+    Else If Left(sArg, 13) = "--screenshot=" Then
+      sShotPath = Mid(sArg, 14)
+    Else If sArg = "demo" Then
+      sDbArg = Application.Path &/ "moneydesk-demo.db"
+    Else If Left(sArg, 2) <> "--" Then
+      sDbArg = sArg
+    Endif
+  Next
+
+  If sDemo <> "" Then
+    Dim sErr As String = Data.OpenDb(sDemo)
+    If sErr <> "" Then
+      Print "demo failed: " & sErr
+      Quit
+    Endif
+    If Logic.ListAccounts().Count = 0 Then
+      sErr = Logic.SeedDemo()
+      If sErr <> "" Then
+        Print "demo failed: " & sErr
+      Else
+        Print "demo database written: " & sDemo
+      Endif
+    Else
+      Print "demo database already has accounts, left unchanged: " & sDemo
+    Endif
+    Data.CloseDb()
+    Quit
+  Endif
+
+  Dim sPath As String = ResolveDbPath(sDbArg)
+  Dim sOpenErr As String = Data.OpenDb(sPath)
+  If sOpenErr <> "" Then
+    Message.Error(sOpenErr)
+    lblStatus.Text = sOpenErr
+    Return
+  Endif
+
+  If sReport <> "" Then
+    Dim sTo As String = Logic.TodayIso()
+    Dim sFrom As String = Logic.AddMonthsClamped(
+      Logic.MonthOf(sTo) & "-01", -2)
+    Print Logic.ReportText(sReport, sFrom, sTo, True)
+    Data.CloseDb()
+    Quit
+  Endif
+
+  cmbTxnStatus.List = ["(uncleared)", "C cleared", "R reconciled"]
+  cmbSchedFreq.List = Split(Logic.FREQUENCIES, ",")
+  cmbAcctType.List = Split(Logic.ACCOUNT_TYPES, ",")
+  cmbCatKind.List = ["expense", "income"]
+  cmbRepType.List = ["Spending by category", "By payee",
+                     "Income vs expenses", "Net worth"]
+  txtBudMonth.Text = Logic.MonthOf(Logic.TodayIso())
+  txtRepTo.Text = Logic.TodayIso()
+  txtRepFrom.Text = Logic.AddMonthsClamped(
+    Logic.MonthOf(Logic.TodayIso()) & "-01", -2)
+  RefreshAll()
+  tabs.Index = Max(0, Min(7, iTab))
+  If Logic.ListAccounts().Count = 0 Then
+    Status("Welcome to MoneyDesk. No accounts yet: add your first " &
+           "account on the Accounts tab.  [" & Data.DbPath & "]")
+    tabs.Index = 6
+  Endif
+  If sShotPath <> "" Then
+    ' verification hook: show populated screens in screenshots
+    If iTab = 4 Then btnRepRun_Click()
+    If iTab = 1 And aRegIds.Count > 0 Then LoadTxn(aRegIds[aRegIds.Count - 1])
+    tmrShot.Start()
+  Endif
+End
+
+Public Sub tmrShot_Timer()
+  tmrShot.Stop()
+  Dim p As Picture = Desktop.Screenshot()
+  p.Save(sShotPath)
+  Print "screenshot ", Me.W, "x", Me.H, " -> ", sShotPath
+  Flush
+  Quit
+End
+
+' Database choice: explicit argument; else moneydesk.db beside the
+' program if one is already there; else ~/moneydesk-data/moneydesk.db.
+Private Function ResolveDbPath(sArg As String) As String
+  If sArg <> "" Then Return sArg
+  Dim sBeside As String = Application.Path &/ "moneydesk.db"
+  If Exist(sBeside) Then Return sBeside
+  Return User.Home &/ "moneydesk-data" &/ "moneydesk.db"
+End
+
+Private Sub Status(sMsg As String)
+  lblStatus.Text = " " & sMsg
+End
+
+' ---------------------------------------------------------------- helpers
+Private Sub SetupTable(tv As TableView, aTitles As String[], aWidths As Integer[])
+  tv.Columns.Count = aTitles.Count
+  Dim j As Integer
+  For j = 0 To aTitles.Count - 1
+    tv.Columns[j].Text = aTitles[j]
+    tv.Columns[j].Width = aWidths[j]
+  Next
+End
+
+Private Function ComboId(cmb As ComboBox, aIds As Integer[]) As Integer
+  If cmb.Index < 0 Or cmb.Index >= aIds.Count Then Return 0
+  Return aIds[cmb.Index]
+End
+
+Private Sub SetComboId(cmb As ComboBox, aIds As Integer[], iId As Integer)
+  Dim iIdx As Integer = aIds.Find(iId)
+  If iIdx >= 0 Then
+    cmb.Index = iIdx
+  Else If aIds.Count > 0 Then
+    cmb.Index = 0
+  Endif
+End
+
+Private Sub FillAccountCombos()
+  Dim iReg As Integer = ComboId(cmbRegAccount, aAccountIds)
+  Dim iSched As Integer = ComboId(cmbSchedAccount, aAccountIds)
+  Dim iImp As Integer = ComboId(cmbImpAccount, aAccountIds)
+  Dim iTransfer As Integer = ComboId(cmbTransferTo, aAccountIds)
+  aAccountIds = New Integer[]
+  Dim aNames As New String[]
+  Dim c As Collection
+  For Each c In Logic.ListAccounts(False)
+    aNames.Add(Logic.SV(c, "name"))
+    aAccountIds.Add(Logic.IV(c, "id"))
+  Next
+  cmbRegAccount.List = aNames
+  cmbSchedAccount.List = aNames
+  cmbImpAccount.List = aNames
+  cmbTransferTo.List = aNames
+  SetComboId(cmbRegAccount, aAccountIds, iReg)
+  SetComboId(cmbSchedAccount, aAccountIds, iSched)
+  SetComboId(cmbImpAccount, aAccountIds, iImp)
+  SetComboId(cmbTransferTo, aAccountIds, iTransfer)
+End
+
+Private Sub FillCategoryCombos()
+  Dim iTxn As Integer = ComboId(cmbTxnCategory, aCategoryIds)
+  Dim iSched As Integer = ComboId(cmbSchedCategory, aCategoryIds)
+  Dim iBud As Integer = ComboId(cmbBudCategory, aCategoryIds)
+  Dim iParent As Integer = ComboId(cmbCatParent, aParentIds)
+  aCategoryIds = New Integer[]
+  aCategoryIds.Add(0)
+  Dim aNames As New String[]
+  aNames.Add("(none)")
+  aParentIds = New Integer[]
+  aParentIds.Add(0)
+  Dim aParents As New String[]
+  aParents.Add("(top level)")
+  Dim c As Collection
+  For Each c In Logic.ListCategories(False)
+    aNames.Add(Logic.CategoryDisplay(Logic.IV(c, "id")))
+    aCategoryIds.Add(Logic.IV(c, "id"))
+    If Logic.IV(c, "parent_id") = 0 Then
+      aParents.Add(Logic.SV(c, "name") & " (" & Logic.SV(c, "kind") & ")")
+      aParentIds.Add(Logic.IV(c, "id"))
+    Endif
+  Next
+  cmbTxnCategory.List = aNames
+  cmbSchedCategory.List = aNames
+  cmbBudCategory.List = aNames
+  cmbCatParent.List = aParents
+  SetComboId(cmbTxnCategory, aCategoryIds, iTxn)
+  SetComboId(cmbSchedCategory, aCategoryIds, iSched)
+  SetComboId(cmbBudCategory, aCategoryIds, iBud)
+  SetComboId(cmbCatParent, aParentIds, iParent)
+End
+
+Private Sub RefreshAll()
+  bLoading = True
+  FillAccountCombos()
+  FillCategoryCombos()
+  RefreshHome()
+  RefreshRegister()
+  RefreshScheduled()
+  RefreshBudgets()
+  RefreshAccountsTab()
+  RefreshCategoriesTab()
+  bLoading = False
+  Me.Text = "MoneyDesk  [" & Data.DbPath & "]"
+  Status(Data.DbPath & "   |   Net worth " &
+         Logic.FormatMoney(Logic.NetWorth()))
+End
+
+' ------------------------------------------------------------------- home
+Private Sub RefreshHome()
+  SetupTable(tvHomeAccounts,
+    ["Account", "Type", "Institution", "Balance"],
+    [300, 140, 300, 160])
+  Dim aAccounts As Variant[] = Logic.ListAccounts(True)
+  tvHomeAccounts.Rows.Count = aAccounts.Count
+  Dim i As Integer
+  For i = 0 To aAccounts.Count - 1
+    Dim c As Collection = aAccounts[i]
+    Dim sName As String = Logic.SV(c, "name")
+    If Logic.IV(c, "closed") = 1 Then sName &= " (closed)"
+    tvHomeAccounts[i, 0].Text = sName
+    tvHomeAccounts[i, 1].Text = Logic.SV(c, "type")
+    tvHomeAccounts[i, 2].Text = Logic.SV(c, "institution")
+    tvHomeAccounts[i, 3].Text =
+      Logic.FormatMoney(Logic.AccountBalance(Logic.IV(c, "id")))
+    tvHomeAccounts[i, 3].Alignment = Align.Right
+  Next
+  lblNetWorth.Text = "Net worth: " & Logic.FormatMoney(Logic.NetWorth())
+  lblForecast.Text = "Forecast (all accounts, scheduled items included):" &
+    "   30 days " & Logic.FormatMoney(Logic.Forecast(0, 30)) &
+    "      90 days " & Logic.FormatMoney(Logic.Forecast(0, 90))
+  SetupTable(tvHomeDue,
+    ["Due", "Name", "Account", "Category", "Amount", ""],
+    [110, 280, 240, 260, 140, 110])
+  Dim aDue As Variant[] = Logic.DueList()
+  tvHomeDue.Rows.Count = aDue.Count
+  For i = 0 To aDue.Count - 1
+    Dim cDue As Collection = aDue[i]
+    tvHomeDue[i, 0].Text = Logic.SV(cDue, "next_date")
+    tvHomeDue[i, 1].Text = Logic.SV(cDue, "name")
+    tvHomeDue[i, 2].Text = Logic.SV(cDue, "account_name")
+    tvHomeDue[i, 3].Text = Logic.SV(cDue, "category_display")
+    tvHomeDue[i, 4].Text = Logic.FormatMoney(Logic.LV(cDue, "amount_cents"))
+    tvHomeDue[i, 4].Alignment = Align.Right
+    If Logic.IV(cDue, "overdue") = 1 Then
+      tvHomeDue[i, 5].Text = "OVERDUE"
+    Else
+      tvHomeDue[i, 5].Text = ""
+    Endif
+  Next
+End
+
+Public Sub btnHomeRefresh_Click()
+  RefreshAll()
+End
+
+Public Sub btnHomeBackup_Click()
+  DoBackup()
+End
+
+Private Sub DoBackup()
+  Dim sDest As String = ""
+  Try sDest = Data.BackupDb()
+  If Error Then
+    Message.Warning("Backup failed: " & Error.Text)
+    Return
+  Endif
+  Message.Info("Backup written:\n" & sDest)
+  Status("Backup written: " & sDest)
+End
+
+' --------------------------------------------------------------- register
+Private Function CurrentRegAccount() As Integer
+  Return ComboId(cmbRegAccount, aAccountIds)
+End
+
+Private Sub RefreshRegister()
+  SetupTable(tvRegister,
+    ["Date", "Payee", "Category", "Memo", "Check", "St", "Amount", "Balance"],
+    [105, 250, 230, 220, 70, 36, 130, 140])
+  Dim iAccount As Integer = CurrentRegAccount()
+  aRegIds = New Integer[]
+  If iAccount <= 0 Then
+    tvRegister.Rows.Count = 0
+    lblRegBalance.Text = "Balance: -"
+    Return
+  Endif
+  Dim aRows As Variant[] = Logic.ListRegister(iAccount, txtRegSearch.Text)
+  tvRegister.Rows.Count = aRows.Count
+  Dim i As Integer
+  For i = 0 To aRows.Count - 1
+    Dim c As Collection = aRows[i]
+    aRegIds.Add(Logic.IV(c, "id"))
+    tvRegister[i, 0].Text = Logic.SV(c, "date")
+    tvRegister[i, 1].Text = Logic.SV(c, "payee")
+    tvRegister[i, 2].Text = Logic.SV(c, "category_display")
+    tvRegister[i, 3].Text = Logic.SV(c, "memo")
+    tvRegister[i, 4].Text = Logic.SV(c, "check_number")
+    tvRegister[i, 5].Text = Logic.SV(c, "status")
+    tvRegister[i, 6].Text = Logic.FormatMoney(Logic.LV(c, "amount_cents"))
+    tvRegister[i, 6].Alignment = Align.Right
+    tvRegister[i, 7].Text = Logic.FormatMoney(Logic.LV(c, "running_cents"))
+    tvRegister[i, 7].Alignment = Align.Right
+  Next
+  lblRegBalance.Text = "Balance: " &
+    Logic.FormatMoney(Logic.AccountBalance(iAccount))
+  If aRows.Count > 0 Then tvRegister.Row = aRows.Count - 1
+End
+
+Public Sub cmbRegAccount_Click()
+  If bLoading Then Return
+  iEditTxn = 0
+  ClearTxnFields()
+  RefreshRegister()
+End
+
+Public Sub btnRegSearch_Click()
+  RefreshRegister()
+End
+
+Public Sub btnRegClearSearch_Click()
+  txtRegSearch.Text = ""
+  RefreshRegister()
+End
+
+Private Sub ClearTxnFields()
+  txtTxnDate.Text = Logic.TodayIso()
+  txtTxnPayee.Text = ""
+  txtTxnAmount.Text = ""
+  txtTxnMemo.Text = ""
+  txtTxnCheck.Text = ""
+  txtSplits.Text = ""
+  cmbTxnStatus.Index = 0
+  SetComboId(cmbTxnCategory, aCategoryIds, 0)
+  chkTransferMode.Value = False
+End
+
+Public Sub tvRegister_Click()
+  Dim i As Integer = tvRegister.Row
+  If i < 0 Or i >= aRegIds.Count Then Return
+  LoadTxn(aRegIds[i])
+End
+
+Private Sub LoadTxn(iId As Integer)
+  Dim c As Collection = Logic.GetTransaction(iId)
+  If c = Null Then Return
+  iEditTxn = iId
+  txtTxnDate.Text = Logic.SV(c, "date")
+  txtTxnPayee.Text = Logic.SV(c, "payee")
+  txtTxnMemo.Text = Logic.SV(c, "memo")
+  txtTxnCheck.Text = Logic.SV(c, "check_number")
+  Dim sStatus As String = Logic.SV(c, "status")
+  If sStatus = "C" Then
+    cmbTxnStatus.Index = 1
+  Else If sStatus = "R" Then
+    cmbTxnStatus.Index = 2
+  Else
+    cmbTxnStatus.Index = 0
+  Endif
+  If Logic.SV(c, "transfer_id") <> "" Then
+    chkTransferMode.Value = True
+    SetComboId(cmbTransferTo, aAccountIds,
+               Logic.IV(c, "transfer_account_id"))
+    txtTxnAmount.Text =
+      Logic.FormatMoneyPlain(Abs(Logic.LV(c, "amount_cents")))
+    SetComboId(cmbTxnCategory, aCategoryIds, 0)
+    txtSplits.Text = ""
+  Else
+    chkTransferMode.Value = False
+    txtTxnAmount.Text = Logic.FormatMoneyPlain(Logic.LV(c, "amount_cents"))
+    SetComboId(cmbTxnCategory, aCategoryIds, Logic.IV(c, "category_id"))
+    Dim aSplits As Variant[] = Logic.GetSplits(iId)
+    Dim aParts As New String[]
+    Dim cSp As Collection
+    For Each cSp In aSplits
+      aParts.Add(Logic.CategoryDisplay(Logic.IV(cSp, "category_id")) &
+                 "=" & Logic.FormatMoneyPlain(Logic.LV(cSp, "amount_cents")))
+    Next
+    txtSplits.Text = aParts.Join("; ")
+  Endif
+  Status("Editing transaction " & Str(iId) & " - Save writes it back, " &
+         "New starts a fresh one.")
+End
+
+Public Sub txtTxnPayee_LostFocus()
+  ' offer the category this payee used last time
+  If iEditTxn > 0 Then Return
+  If ComboId(cmbTxnCategory, aCategoryIds) > 0 Then Return
+  Dim iLast As Integer = Logic.PayeeLastCategory(txtTxnPayee.Text)
+  If iLast > 0 Then SetComboId(cmbTxnCategory, aCategoryIds, iLast)
+End
+
+Public Sub btnTxnNew_Click()
+  iEditTxn = 0
+  ClearTxnFields()
+  txtTxnPayee.SetFocus()
+  Status("New transaction in the selected account.")
+End
+
+' Parse "Food:Groceries=-61.42; Shopping=-25.00" into split rows.
+' Returns Null and sets sErr on a bad entry.
+Private Function ParseSplitsText(sText As String) As Variant[]
+  Dim aOut As New Variant[]
+  sSplitErr = ""
+  Dim aParts As String[] = Split(sText, ";")
+  Dim sPart As String
+  For Each sPart In aParts
+    If Trim(sPart) = "" Then Continue
+    Dim iEq As Integer = RInStr(sPart, "=")
+    If iEq = 0 Then
+      sSplitErr = "Split '" & Trim(sPart) & "' needs Category=amount."
+      Return Null
+    Endif
+    Dim sCat As String = Trim(Left(sPart, iEq - 1))
+    Dim iCat As Integer = Logic.CategoryIdByDisplay(sCat)
+    If iCat <= 0 Then
+      sSplitErr = "Split category '" & sCat & "' not found. " &
+             "Use the exact name, like Food:Groceries."
+      Return Null
+    Endif
+    Dim iAmt As Long = Logic.ParseMoneyCents(Trim(Mid(sPart, iEq + 1)))
+    If Not Logic.ParseOk Then
+      sSplitErr = "Split amount in '" & Trim(sPart) & "' is not a number."
+      Return Null
+    Endif
+    Dim cSp As New Collection
+    cSp["category_id"] = iCat
+    cSp["memo"] = ""
+    cSp["amount_cents"] = iAmt
+    aOut.Add(cSp)
+  Next
+  Return aOut
+End
+
+Public Sub btnTxnSave_Click()
+  Dim iAccount As Integer = CurrentRegAccount()
+  If iAccount <= 0 Then
+    Message.Warning("Add an account first (Accounts tab).")
+    Return
+  Endif
+  Dim iAmount As Long = Logic.ParseMoneyCents(txtTxnAmount.Text)
+  If Not Logic.ParseOk Then
+    Message.Warning("Amount is not a number: " & txtTxnAmount.Text)
+    Return
+  Endif
+  If chkTransferMode.Value Then
+    Dim iTo As Integer = ComboId(cmbTransferTo, aAccountIds)
+    Dim iResult As Integer
+    If iEditTxn > 0 Then
+      Dim cOld As Collection = Logic.GetTransaction(iEditTxn)
+      If cOld = Null Then Return
+      If Logic.SV(cOld, "transfer_id") = "" Then
+        Message.Warning("This transaction is not a transfer. Delete it " &
+                        "and enter a transfer instead of converting it.")
+        Return
+      Endif
+      iResult = Logic.EditTransfer(iEditTxn, Trim(txtTxnDate.Text),
+                                   Abs(iAmount), txtTxnMemo.Text)
+    Else
+      iResult = Logic.CreateTransfer(iAccount, iTo, Trim(txtTxnDate.Text),
+                                     Abs(iAmount), txtTxnMemo.Text)
+    Endif
+    If iResult < 0 Then
+      Message.Warning(Logic.LastError)
+      Return
+    Endif
+    iEditTxn = 0
+    ClearTxnFields()
+    RefreshAll()
+    Status("Transfer saved.")
+    Return
+  Endif
+  Dim aSplits As Variant[] = Null
+  If Trim(txtSplits.Text) <> "" Then
+    aSplits = ParseSplitsText(txtSplits.Text)
+    If aSplits = Null Then
+      Message.Warning(sSplitErr)
+      Return
+    Endif
+  Endif
+  Dim c As New Collection
+  c["id"] = iEditTxn
+  c["account_id"] = iAccount
+  c["date"] = Trim(txtTxnDate.Text)
+  c["payee"] = txtTxnPayee.Text
+  c["category_id"] = ComboId(cmbTxnCategory, aCategoryIds)
+  c["memo"] = txtTxnMemo.Text
+  c["amount_cents"] = iAmount
+  c["check_number"] = txtTxnCheck.Text
+  Dim aStatus As String[] = ["", "C", "R"]
+  c["status"] = aStatus[Max(0, cmbTxnStatus.Index)]
+  Dim iSaved As Integer = Logic.SaveTransaction(c, aSplits)
+  If iSaved < 0 Then
+    Message.Warning(Logic.LastError)
+    Return
+  Endif
+  iEditTxn = 0
+  ClearTxnFields()
+  RefreshAll()
+  Status("Transaction saved.")
+End
+
+Public Sub btnTxnDelete_Click()
+  Dim i As Integer = tvRegister.Row
+  If i < 0 Or i >= aRegIds.Count Then
+    Message.Info("Click a register row first.")
+    Return
+  Endif
+  Dim c As Collection = Logic.GetTransaction(aRegIds[i])
+  Dim sWhat As String = "Delete this transaction?"
+  If c <> Null Then
+    If Logic.SV(c, "transfer_id") <> "" Then
+      sWhat = "This is one side of a transfer. Delete BOTH sides?"
+    Endif
+  Endif
+  If Message.Question(sWhat, "Delete", "Cancel") <> 1 Then Return
+  If Not Logic.DeleteTransaction(aRegIds[i]) Then
+    Message.Warning(Logic.LastError)
+    Return
+  Endif
+  iEditTxn = 0
+  ClearTxnFields()
+  RefreshAll()
+  Status("Deleted.")
+End
+
+Public Sub btnToggleCleared_Click()
+  Dim i As Integer = tvRegister.Row
+  If i < 0 Or i >= aRegIds.Count Then
+    Message.Info("Click a register row first.")
+    Return
+  Endif
+  Dim sNew As String = Logic.ToggleCleared(aRegIds[i])
+  RefreshRegister()
+  tvRegister.Row = i
+  Status("Status now '" & sNew & "' (blank = uncleared, C = cleared, " &
+         "R = reconciled).")
+End
+
+Public Sub btnReconcile_Click()
+  Dim iAccount As Integer = CurrentRegAccount()
+  If iAccount <= 0 Then
+    Message.Warning("Pick an account first.")
+    Return
+  Endif
+  Dim f As New FPrompt
+  f.Setup("Statement date (YYYY-MM-DD):", Logic.TodayIso(),
+          "Reconcile")
+  f.ShowModal()
+  If Not f.Accepted Then Return
+  Dim sDate As String = Trim(f.Value)
+  If Not Logic.IsIsoDate(sDate) Then
+    Message.Warning("Statement date must be YYYY-MM-DD.")
+    Return
+  Endif
+  Dim f2 As New FPrompt
+  f2.Setup("Statement ending balance (owed is negative):", "",
+           "Reconcile")
+  f2.ShowModal()
+  If Not f2.Accepted Then Return
+  Dim iStatement As Long = Logic.ParseMoneyCents(f2.Value)
+  If Not Logic.ParseOk Then
+    Message.Warning("Statement balance is not a number.")
+    Return
+  Endif
+  Dim cInfo As Collection = Logic.ReconcileInfo(iAccount, sDate, iStatement)
+  Dim iDiff As Long = Logic.LV(cInfo, "difference_cents")
+  Dim sMsg As String = "Cleared balance: " &
+    Logic.FormatMoney(Logic.LV(cInfo, "cleared_cents")) &
+    "\nStatement: " & Logic.FormatMoney(iStatement) &
+    "\nDifference: " & Logic.FormatMoney(iDiff)
+  If iDiff = 0 Then
+    sMsg &= "\n\nReconciled to zero. Mark cleared items as reconciled (R)?"
+  Else
+    sMsg &= "\n\nNot zero yet - tick cleared items in the register " &
+            "until it is. Mark cleared items as reconciled (R) anyway?"
+  Endif
+  If Message.Question(sMsg, "Mark reconciled", "Not yet") = 1 Then
+    Dim iCount As Integer = Logic.MarkReconciled(iAccount, sDate)
+    RefreshAll()
+    Status("Marked " & Str(iCount) & " transaction(s) reconciled.")
+  Endif
+End
+
+' -------------------------------------------------------------- scheduled
+Private Sub RefreshScheduled()
+  SetupTable(tvScheduled,
+    ["Next date", "Name", "Account", "Category", "Amount", "Every", "Active"],
+    [155, 240, 240, 260, 140, 110, 70])
+  Dim aRows As Variant[] = Logic.ListScheduled()
+  aSchedIds = New Integer[]
+  tvScheduled.Rows.Count = aRows.Count
+  Dim i As Integer
+  For i = 0 To aRows.Count - 1
+    Dim c As Collection = aRows[i]
+    aSchedIds.Add(Logic.IV(c, "id"))
+    Dim sNext As String = Logic.SV(c, "next_date")
+    If Logic.IV(c, "active") = 1 And sNext < Logic.TodayIso() Then
+      sNext &= " OVERDUE"
+    Endif
+    tvScheduled[i, 0].Text = sNext
+    tvScheduled[i, 1].Text = Logic.SV(c, "name")
+    Dim cAcct As Collection = Logic.GetAccount(Logic.IV(c, "account_id"))
+    tvScheduled[i, 2].Text = If(cAcct = Null, "?", Logic.SV(cAcct, "name"))
+    tvScheduled[i, 3].Text = Logic.CategoryDisplay(Logic.IV(c, "category_id"))
+    tvScheduled[i, 4].Text = Logic.FormatMoney(Logic.LV(c, "amount_cents"))
+    tvScheduled[i, 4].Alignment = Align.Right
+    tvScheduled[i, 5].Text = Logic.SV(c, "frequency")
+    tvScheduled[i, 6].Text = If(Logic.IV(c, "active") = 1, "yes", "no")
+  Next
+End
+
+Public Sub tvScheduled_Click()
+  Dim i As Integer = tvScheduled.Row
+  If i < 0 Or i >= aSchedIds.Count Then Return
+  Dim c As Collection = Logic.GetScheduled(aSchedIds[i])
+  If c = Null Then Return
+  iEditSched = aSchedIds[i]
+  txtSchedName.Text = Logic.SV(c, "name")
+  SetComboId(cmbSchedAccount, aAccountIds, Logic.IV(c, "account_id"))
+  txtSchedPayee.Text = Logic.SV(c, "payee")
+  SetComboId(cmbSchedCategory, aCategoryIds, Logic.IV(c, "category_id"))
+  txtSchedAmount.Text = Logic.FormatMoneyPlain(Logic.LV(c, "amount_cents"))
+  cmbSchedFreq.Index = Max(0,
+    Split(Logic.FREQUENCIES, ",").Find(Logic.SV(c, "frequency")))
+  txtSchedNext.Text = Logic.SV(c, "next_date")
+  txtSchedEnd.Text = Logic.SV(c, "end_date")
+  chkSchedActive.Value = Logic.IV(c, "active") = 1
+End
+
+Public Sub btnSchedNew_Click()
+  iEditSched = 0
+  txtSchedName.Text = ""
+  txtSchedPayee.Text = ""
+  txtSchedAmount.Text = ""
+  txtSchedNext.Text = Logic.TodayIso()
+  txtSchedEnd.Text = ""
+  chkSchedActive.Value = True
+  SetComboId(cmbSchedCategory, aCategoryIds, 0)
+  txtSchedName.SetFocus()
+End
+
+Public Sub btnSchedSave_Click()
+  Dim iAmount As Long = Logic.ParseMoneyCents(txtSchedAmount.Text)
+  If Not Logic.ParseOk Then
+    Message.Warning("Amount is not a number: " & txtSchedAmount.Text)
+    Return
+  Endif
+  Dim c As New Collection
+  c["id"] = iEditSched
+  c["name"] = txtSchedName.Text
+  c["account_id"] = ComboId(cmbSchedAccount, aAccountIds)
+  c["payee"] = txtSchedPayee.Text
+  c["category_id"] = ComboId(cmbSchedCategory, aCategoryIds)
+  c["amount_cents"] = iAmount
+  c["memo"] = ""
+  c["frequency"] = cmbSchedFreq.Text
+  c["next_date"] = Trim(txtSchedNext.Text)
+  c["end_date"] = Trim(txtSchedEnd.Text)
+  c["active"] = If(chkSchedActive.Value, 1, 0)
+  Dim iSaved As Integer = Logic.SaveScheduled(c)
+  If iSaved < 0 Then
+    Message.Warning(Logic.LastError)
+    Return
+  Endif
+  iEditSched = 0
+  RefreshAll()
+  Status("Scheduled item saved.")
+End
+
+Public Sub btnSchedDelete_Click()
+  Dim i As Integer = tvScheduled.Row
+  If i < 0 Or i >= aSchedIds.Count Then
+    Message.Info("Click a scheduled row first.")
+    Return
+  Endif
+  If Message.Question("Delete this scheduled item?", "Delete",
+                      "Cancel") <> 1 Then Return
+  Logic.DeleteScheduled(aSchedIds[i])
+  iEditSched = 0
+  RefreshAll()
+  Status("Scheduled item deleted.")
+End
+
+Public Sub btnSchedEnter_Click()
+  Dim i As Integer = tvScheduled.Row
+  If i < 0 Or i >= aSchedIds.Count Then
+    Message.Info("Click a scheduled row first.")
+    Return
+  Endif
+  Dim iTxn As Integer = Logic.EnterScheduled(aSchedIds[i])
+  If iTxn < 0 Then
+    Message.Warning(Logic.LastError)
+    Return
+  Endif
+  RefreshAll()
+  Status("Entered into the register and moved to the next date.")
+End
+
+Public Sub btnSchedSkip_Click()
+  Dim i As Integer = tvScheduled.Row
+  If i < 0 Or i >= aSchedIds.Count Then
+    Message.Info("Click a scheduled row first.")
+    Return
+  Endif
+  Dim sNext As String = Logic.SkipScheduled(aSchedIds[i])
+  If sNext = "" Then
+    Message.Warning(Logic.LastError)
+    Return
+  Endif
+  RefreshAll()
+  Status("Skipped; next date is " & sNext & ".")
+End
+
+' ---------------------------------------------------------------- budgets
+Private Sub RefreshBudgets()
+  SetupTable(tvBudgets,
+    ["Category", "Kind", "Planned", "Actual", "Over / under"],
+    [380, 110, 160, 160, 180])
+  Dim sMonth As String = Trim(txtBudMonth.Text)
+  If Not Logic.IsIsoMonth(sMonth) Then
+    tvBudgets.Rows.Count = 0
+    Return
+  Endif
+  Dim aRows As Variant[] = Logic.BudgetVsActual(sMonth)
+  tvBudgets.Rows.Count = aRows.Count
+  Dim i As Integer
+  For i = 0 To aRows.Count - 1
+    Dim c As Collection = aRows[i]
+    tvBudgets[i, 0].Text = Logic.SV(c, "display")
+    tvBudgets[i, 1].Text = Logic.SV(c, "kind")
+    tvBudgets[i, 2].Text = Logic.FormatMoney(Logic.LV(c, "planned_cents"))
+    tvBudgets[i, 2].Alignment = Align.Right
+    tvBudgets[i, 3].Text = Logic.FormatMoney(Logic.LV(c, "actual_cents"))
+    tvBudgets[i, 3].Alignment = Align.Right
+    Dim iOver As Long = Logic.LV(c, "over_under_cents")
+    Dim sOver As String = Logic.FormatMoney(iOver)
+    If Logic.SV(c, "kind") = "expense" And iOver < 0 And
+       Logic.LV(c, "planned_cents") > 0 Then sOver &= " OVER"
+    tvBudgets[i, 4].Text = sOver
+    tvBudgets[i, 4].Alignment = Align.Right
+  Next
+End
+
+Public Sub btnBudShow_Click()
+  RefreshBudgets()
+End
+
+Public Sub tvBudgets_Click()
+  Dim i As Integer = tvBudgets.Row
+  If i < 0 Then Return
+  Dim sDisplay As String = tvBudgets[i, 0].Text
+  Dim iCat As Integer = Logic.CategoryIdByDisplay(sDisplay)
+  If iCat > 0 Then
+    SetComboId(cmbBudCategory, aCategoryIds, iCat)
+    txtBudAmount.Text = Logic.FormatMoneyPlain(
+      Logic.BudgetPlanned(iCat, Trim(txtBudMonth.Text)))
+  Endif
+End
+
+Public Sub btnBudSet_Click()
+  Dim iCat As Integer = ComboId(cmbBudCategory, aCategoryIds)
+  If iCat <= 0 Then
+    Message.Warning("Pick a category for the budget.")
+    Return
+  Endif
+  Dim iAmount As Long = Logic.ParseMoneyCents(txtBudAmount.Text)
+  If Not Logic.ParseOk Then
+    Message.Warning("Planned amount is not a number.")
+    Return
+  Endif
+  Dim sMonth As String = ""
+  If chkBudOverride.Value Then sMonth = Trim(txtBudMonth.Text)
+  If Not Logic.SetBudget(iCat, sMonth, Abs(iAmount)) Then
+    Message.Warning(Logic.LastError)
+    Return
+  Endif
+  RefreshBudgets()
+  If sMonth = "" Then
+    Status("Every-month budget set for " & Logic.CategoryDisplay(iCat) & ".")
+  Else
+    Status("Budget for " & sMonth & " set for " &
+           Logic.CategoryDisplay(iCat) & " (overrides the default).")
+  Endif
+End
+
+Public Sub btnBudDelete_Click()
+  Dim iCat As Integer = ComboId(cmbBudCategory, aCategoryIds)
+  If iCat <= 0 Then
+    Message.Warning("Pick a category first.")
+    Return
+  Endif
+  Dim sMonth As String = ""
+  If chkBudOverride.Value Then sMonth = Trim(txtBudMonth.Text)
+  Logic.DeleteBudget(iCat, sMonth)
+  RefreshBudgets()
+  Status("Budget removed.")
+End
+
+' ---------------------------------------------------------------- reports
+Private Function CurrentReportType() As String
+  Dim aTypes As String[] = ["category", "payee", "income-expense", "networth"]
+  Return aTypes[Max(0, Min(3, cmbRepType.Index))]
+End
+
+Public Sub btnRepRun_Click()
+  Dim sFrom As String = Trim(txtRepFrom.Text)
+  Dim sTo As String = Trim(txtRepTo.Text)
+  If Not Logic.IsIsoDate(sFrom) Or Not Logic.IsIsoDate(sTo) Then
+    Message.Warning("Report dates must be YYYY-MM-DD.")
+    Return
+  Endif
+  Dim sType As String = CurrentReportType()
+  txtRepPreview.Text = Logic.ReportText(sType, sFrom, sTo,
+                                        chkRepRollup.Value)
+  ' chart data: labels + values (cents) for the bar chart
+  aChartLabels = New String[]
+  aChartValues = New Variant[]
+  Dim c As Collection
+  Select Case sType
+    Case "category"
+      Dim aRows As Variant[] = Logic.ReportByCategory(sFrom, sTo,
+                                                      chkRepRollup.Value)
+      Dim i As Integer
+      For i = 0 To Min(9, aRows.Count - 1)
+        aChartLabels.Add(Logic.SV(aRows[i], "display"))
+        aChartValues.Add(Logic.LV(aRows[i], "total_cents"))
+      Next
+    Case "payee"
+      Dim aRows2 As Variant[] = Logic.ReportByPayee(sFrom, sTo)
+      Dim i2 As Integer
+      For i2 = 0 To Min(9, aRows2.Count - 1)
+        aChartLabels.Add(Logic.SV(aRows2[i2], "payee"))
+        aChartValues.Add(Abs(Logic.LV(aRows2[i2], "total_cents")))
+      Next
+    Case "income-expense"
+      For Each c In Logic.ReportIncomeVsExpense(sFrom, sTo)
+        aChartLabels.Add(Logic.SV(c, "month"))
+        aChartValues.Add(Logic.LV(c, "net_cents"))
+      Next
+    Case "networth"
+      For Each c In Logic.NetWorthSeries(Logic.MonthOf(sFrom),
+                                         Logic.MonthOf(sTo))
+        aChartLabels.Add(Logic.SV(c, "month"))
+        aChartValues.Add(Logic.LV(c, "net_worth_cents"))
+      Next
+  End Select
+  drwChart.Refresh()
+  Status("Report ready. Export CSV or Print from the buttons above.")
+End
+
+Public Sub drwChart_Draw()
+  Paint.Brush = Paint.Color(&HFFFFFF&)
+  Paint.Rectangle(0, 0, Paint.W, Paint.H)
+  Paint.Fill()
+  Paint.Font = Font["Sans,9"]
+  Paint.Brush = Paint.Color(&H000000&)
+  If aChartValues.Count = 0 Then
+    Paint.DrawText("Run a report to see its chart.", 12, 12,
+                   Paint.W - 24, 20, Align.Left)
+    Return
+  Endif
+  Dim iMax As Long = 1
+  Dim i As Integer
+  For i = 0 To aChartValues.Count - 1
+    If Abs(CLong(aChartValues[i])) > iMax Then
+      iMax = Abs(CLong(aChartValues[i]))
+    Endif
+  Next
+  Dim fLabelW As Float = 178
+  Dim fBarMax As Float = Paint.W - fLabelW - 110
+  Dim fRowH As Float = Min(34, (Paint.H - 16) / aChartValues.Count)
+  For i = 0 To aChartValues.Count - 1
+    Dim fY As Float = 8 + i * fRowH
+    Dim iValue As Long = CLong(aChartValues[i])
+    Paint.Brush = Paint.Color(&H000000&)
+    Paint.DrawText(aChartLabels[i], 6, fY, fLabelW - 8, fRowH - 4,
+                   Align.Right)
+    Dim fBarW As Float = fBarMax * Abs(iValue) / iMax
+    If iValue < 0 Then
+      Paint.Brush = Paint.Color(&HC0392B&)
+    Else
+      Paint.Brush = Paint.Color(&H2E7D32&)
+    Endif
+    Paint.Rectangle(fLabelW, fY + 2, Max(1, fBarW), fRowH - 8)
+    Paint.Fill()
+    Paint.Brush = Paint.Color(&H000000&)
+    Paint.DrawText(Logic.FormatMoney(iValue), fLabelW + fBarW + 6, fY,
+                   104, fRowH - 4, Align.Left)
+  Next
+End
+
+Public Sub btnRepCsv_Click()
+  Dim sFrom As String = Trim(txtRepFrom.Text)
+  Dim sTo As String = Trim(txtRepTo.Text)
+  If Not Logic.IsIsoDate(sFrom) Or Not Logic.IsIsoDate(sTo) Then
+    Message.Warning("Report dates must be YYYY-MM-DD.")
+    Return
+  Endif
+  Dialog.Title = "Export report to CSV"
+  Dialog.Filter = ["*.csv", "CSV files (*.csv)", "*.*", "All files"]
+  If Dialog.SaveFile() Then Return
+  File.Save(Dialog.Path, Logic.ReportCsv(CurrentReportType(), sFrom, sTo,
+                                         chkRepRollup.Value))
+  Status("Report CSV written: " & Dialog.Path)
+End
+
+Public Sub btnRepPrint_Click()
+  If Trim(txtRepPreview.Text) = "" Then btnRepRun_Click()
+  aPrintLines = Split(txtRepPreview.Text, "\n")
+  prn.Orientation = Printer.Portrait
+  prn.Paper = Printer.Letter
+  Try prn.OutputFile = ""
+  prn.Print()
+End
+
+Public Sub prn_Begin()
+  ' ~52 monospace lines per Letter page at the size used in prn_Draw
+  prn.Count = Max(1, CInt(Ceil(aPrintLines.Count / 52)))
+End
+
+Public Sub prn_Draw()
+  Paint.Brush = Paint.Color(&HFFFFFF&)
+  Paint.Rectangle(0, 0, Paint.W, Paint.H)
+  Paint.Fill()
+  Paint.Font = Font["Monospace,10"]
+  Paint.Brush = Paint.Color(&H000000&)
+  Dim fLineH As Float = Paint.Font.Height * 1.25
+  Dim iStart As Integer = (prn.Page - 1) * 52
+  Dim i As Integer
+  For i = 0 To 51
+    If iStart + i >= aPrintLines.Count Then Break
+    Paint.DrawText(aPrintLines[iStart + i], 48, 48 + i * fLineH,
+                   Paint.W - 96, fLineH, Align.Left)
+  Next
+End
+
+' ----------------------------------------------------------------- import
+Private Function EnsureImportAccount() As Boolean
+  If aAccountIds.Count = 0 Then
+    Message.Warning("Add an account first (Accounts tab), then import into it.")
+    Return False
+  Endif
+  If ComboId(cmbImpAccount, aAccountIds) <= 0 Then
+    cmbImpAccount.Index = 0
+  Endif
+  Return ComboId(cmbImpAccount, aAccountIds) > 0
+End
+
+Public Sub btnImpOpen_Click()
+  If Not EnsureImportAccount() Then Return
+  Dialog.Title = "Open bank file (CSV, QIF, OFX/QFX)"
+  Dialog.Filter = ["*.csv;*.qif;*.ofx;*.qfx", "Bank files",
+                   "*.*", "All files"]
+  If Dialog.OpenFile() Then Return
+  sImportPath = Dialog.Path
+  Try sImportText = File.Load(sImportPath)
+  If Error Then
+    Message.Warning("Cannot read " & sImportPath & ": " & Error.Text)
+    Return
+  Endif
+  sImportFormat = Logic.DetectImportFormat(sImportPath, sImportText)
+  lblImpFile.Text = sImportPath & "  (" & Upper(sImportFormat) & ")"
+  If sImportFormat = "csv" Then FillMappingCombos()
+  ReadImportRows(Null)
+End
+
+' Fill the CSV column-mapping combos from the header row, with the
+' guessed mapping selected. "(none)" is index 0 = column -1.
+Private Sub FillMappingCombos()
+  Dim cLayout As Collection = Logic.AnalyzeCsv(sImportText)
+  Dim cMap As Collection = cLayout["mapping"]
+  Dim aHeaders As String[] = cLayout["headers"]
+  Dim aChoices As New String[]
+  aChoices.Add("(none)")
+  Dim sH As String
+  For Each sH In aHeaders
+    aChoices.Add(sH)
+  Next
+  cmbMapDate.List = aChoices
+  cmbMapPayee.List = aChoices
+  cmbMapAmount.List = aChoices
+  cmbMapDebit.List = aChoices
+  cmbMapCredit.List = aChoices
+  cmbMapDate.Index = Logic.IV(cMap, "date") + 1
+  cmbMapPayee.Index = Logic.IV(cMap, "payee") + 1
+  cmbMapAmount.Index = Logic.IV(cMap, "amount") + 1
+  cmbMapDebit.Index = Logic.IV(cMap, "debit") + 1
+  cmbMapCredit.Index = Logic.IV(cMap, "credit") + 1
+End
+
+Public Sub btnImpRemap_Click()
+  If sImportFormat <> "csv" Or sImportText = "" Then
+    Message.Info("Open a CSV file first; mapping applies to CSV only.")
+    Return
+  Endif
+  Dim cMap As New Collection
+  cMap["date"] = cmbMapDate.Index - 1
+  cMap["payee"] = cmbMapPayee.Index - 1
+  cMap["amount"] = cmbMapAmount.Index - 1
+  cMap["debit"] = cmbMapDebit.Index - 1
+  cMap["credit"] = cmbMapCredit.Index - 1
+  cMap["memo"] = -1
+  cMap["check"] = -1
+  cMap["category"] = -1
+  ReadImportRows(cMap)
+End
+
+Private Sub ReadImportRows(cMapping As Collection)
+  aImportRows = Logic.ParseImport(sImportFormat, sImportText, cMapping)
+  Dim iAccount As Integer = ComboId(cmbImpAccount, aAccountIds)
+  Dim iDups As Integer = 0
+  If iAccount > 0 Then iDups = Logic.FlagDuplicates(iAccount, aImportRows)
+  SetupTable(tvImport,
+    ["Date", "Payee", "Amount", "Memo", "Check", "Category", "Duplicate?"],
+    [105, 280, 130, 220, 80, 200, 110])
+  tvImport.Rows.Count = aImportRows.Count
+  Dim i As Integer
+  For i = 0 To aImportRows.Count - 1
+    Dim c As Collection = aImportRows[i]
+    tvImport[i, 0].Text = Logic.SV(c, "date")
+    tvImport[i, 1].Text = Logic.SV(c, "payee")
+    tvImport[i, 2].Text = Logic.FormatMoney(Logic.LV(c, "amount_cents"))
+    tvImport[i, 2].Alignment = Align.Right
+    tvImport[i, 3].Text = Logic.SV(c, "memo")
+    tvImport[i, 4].Text = Logic.SV(c, "check_number")
+    tvImport[i, 5].Text = Logic.SV(c, "category")
+    If Logic.IV(c, "duplicate") = 1 Then
+      tvImport[i, 6].Text = "DUPLICATE"
+    Else
+      tvImport[i, 6].Text = ""
+    Endif
+  Next
+  Status("Read " & Str(aImportRows.Count) & " row(s) from " & sImportPath &
+         "; " & Str(iDups) & " flagged duplicate. Review, then Import.")
+  If aImportRows.Count = 0 Then
+    Dim sHint As String = "MoneyDesk read the file but found no " &
+      "transactions it could understand."
+    If sImportFormat = "csv" Then
+      Dim cLayout As Collection = Logic.AnalyzeCsv(sImportText)
+      Dim aHeaders As String[] = cLayout["headers"]
+      sHint &= "\n\nCheck the column mapping boxes - Date and " &
+        "Amount (or Debit and Credit) must point at the right " &
+        "columns - then click Re-read CSV.\n\nColumns found: " &
+        aHeaders.Join(", ")
+    Else
+      sHint &= "\n\nCheck that the file really is a " &
+        Upper(sImportFormat) & " bank file, or download it " &
+        "from your bank again."
+    Endif
+    Message.Info(sHint)
+  Endif
+End
+
+Public Sub btnImpCommit_Click()
+  If Not EnsureImportAccount() Then Return
+  Dim iAccount As Integer = ComboId(cmbImpAccount, aAccountIds)
+  If aImportRows.Count = 0 Then
+    Message.Info("Open a bank file first.")
+    Return
+  Endif
+  ' re-flag against the chosen account in case it changed
+  Logic.FlagDuplicates(iAccount, aImportRows)
+  Dim iInserted As Integer = Logic.CommitImport(iAccount, aImportRows,
+                                                chkImpIncludeDups.Value)
+  If iInserted < 0 Then
+    Message.Warning(Logic.LastError)
+    Return
+  Endif
+  aImportRows = New Variant[]
+  tvImport.Rows.Count = 0
+  RefreshAll()
+  Status("Imported " & Str(iInserted) & " transaction(s).")
+  Message.Info("Imported " & Str(iInserted) & " transaction(s) into " &
+               cmbImpAccount.Text & ".")
+End
+
+' --------------------------------------------------------------- accounts
+Private Sub RefreshAccountsTab()
+  SetupTable(tvAccounts,
+    ["Name", "Type", "Institution", "Opening", "Opening date", "Balance", "Closed"],
+    [280, 130, 260, 140, 130, 150, 80])
+  Dim aRows As Variant[] = Logic.ListAccounts(True)
+  aAcctRowIds = New Integer[]
+  tvAccounts.Rows.Count = aRows.Count
+  Dim i As Integer
+  For i = 0 To aRows.Count - 1
+    Dim c As Collection = aRows[i]
+    aAcctRowIds.Add(Logic.IV(c, "id"))
+    tvAccounts[i, 0].Text = Logic.SV(c, "name")
+    tvAccounts[i, 1].Text = Logic.SV(c, "type")
+    tvAccounts[i, 2].Text = Logic.SV(c, "institution")
+    tvAccounts[i, 3].Text = Logic.FormatMoney(Logic.LV(c, "opening_cents"))
+    tvAccounts[i, 3].Alignment = Align.Right
+    tvAccounts[i, 4].Text = Logic.SV(c, "opening_date")
+    tvAccounts[i, 5].Text =
+      Logic.FormatMoney(Logic.AccountBalance(Logic.IV(c, "id")))
+    tvAccounts[i, 5].Alignment = Align.Right
+    tvAccounts[i, 6].Text = If(Logic.IV(c, "closed") = 1, "yes", "")
+  Next
+End
+
+Public Sub tvAccounts_Click()
+  Dim i As Integer = tvAccounts.Row
+  If i < 0 Or i >= aAcctRowIds.Count Then Return
+  Dim c As Collection = Logic.GetAccount(aAcctRowIds[i])
+  If c = Null Then Return
+  iEditAcct = aAcctRowIds[i]
+  txtAcctName.Text = Logic.SV(c, "name")
+  cmbAcctType.Index = Max(0,
+    Split(Logic.ACCOUNT_TYPES, ",").Find(Logic.SV(c, "type")))
+  txtAcctInst.Text = Logic.SV(c, "institution")
+  txtAcctOpening.Text = Logic.FormatMoneyPlain(Logic.LV(c, "opening_cents"))
+  txtAcctOpenDate.Text = Logic.SV(c, "opening_date")
+  chkAcctClosed.Value = Logic.IV(c, "closed") = 1
+  txtAcctNote.Text = Logic.SV(c, "note")
+End
+
+Public Sub btnAcctNew_Click()
+  iEditAcct = 0
+  txtAcctName.Text = ""
+  txtAcctInst.Text = ""
+  txtAcctOpening.Text = "0.00"
+  txtAcctOpenDate.Text = Logic.TodayIso()
+  chkAcctClosed.Value = False
+  txtAcctNote.Text = ""
+  txtAcctName.SetFocus()
+  Status("New account: name it, pick a type, set the opening balance.")
+End
+
+Public Sub btnAcctSave_Click()
+  Dim iOpening As Long = Logic.ParseMoneyCents(txtAcctOpening.Text)
+  If Not Logic.ParseOk Then
+    Message.Warning("Opening balance is not a number.")
+    Return
+  Endif
+  Dim c As New Collection
+  c["id"] = iEditAcct
+  c["name"] = txtAcctName.Text
+  c["type"] = cmbAcctType.Text
+  c["institution"] = txtAcctInst.Text
+  c["opening_cents"] = iOpening
+  c["opening_date"] = Trim(txtAcctOpenDate.Text)
+  c["closed"] = If(chkAcctClosed.Value, 1, 0)
+  c["note"] = txtAcctNote.Text
+  Dim iSaved As Integer = Logic.SaveAccount(c)
+  If iSaved < 0 Then
+    Message.Warning(Logic.LastError)
+    Return
+  Endif
+  iEditAcct = iSaved
+  RefreshAll()
+  Status("Account saved: " & txtAcctName.Text)
+End
+
+Public Sub btnAcctDelete_Click()
+  Dim i As Integer = tvAccounts.Row
+  If i < 0 Or i >= aAcctRowIds.Count Then
+    Message.Info("Click an account row first.")
+    Return
+  Endif
+  If Message.Question("Delete this account?", "Delete",
+                      "Cancel") <> 1 Then Return
+  If Not Logic.DeleteAccount(aAcctRowIds[i]) Then
+    Message.Warning(Logic.LastError)
+    Return
+  Endif
+  iEditAcct = 0
+  RefreshAll()
+  Status("Account deleted.")
+End
+
+' ------------------------------------------------------------- categories
+Private Sub RefreshCategoriesTab()
+  SetupTable(tvCategories,
+    ["Category", "Kind", "Parent", "Hidden"],
+    [420, 130, 280, 90])
+  Dim aRows As Variant[] = Logic.ListCategories(True)
+  aCatRowIds = New Integer[]
+  tvCategories.Rows.Count = aRows.Count
+  Dim i As Integer
+  For i = 0 To aRows.Count - 1
+    Dim c As Collection = aRows[i]
+    aCatRowIds.Add(Logic.IV(c, "id"))
+    tvCategories[i, 0].Text = Logic.CategoryDisplay(Logic.IV(c, "id"))
+    tvCategories[i, 1].Text = Logic.SV(c, "kind")
+    Dim cParent As Collection = Logic.GetCategory(Logic.IV(c, "parent_id"))
+    tvCategories[i, 2].Text = If(cParent = Null, "", Logic.SV(cParent, "name"))
+    tvCategories[i, 3].Text = If(Logic.IV(c, "hidden") = 1, "yes", "")
+  Next
+End
+
+Public Sub tvCategories_Click()
+  Dim i As Integer = tvCategories.Row
+  If i < 0 Or i >= aCatRowIds.Count Then Return
+  Dim c As Collection = Logic.GetCategory(aCatRowIds[i])
+  If c = Null Then Return
+  iEditCat = aCatRowIds[i]
+  txtCatName.Text = Logic.SV(c, "name")
+  SetComboId(cmbCatParent, aParentIds, Logic.IV(c, "parent_id"))
+  cmbCatKind.Index = If(Logic.SV(c, "kind") = "income", 1, 0)
+  chkCatHidden.Value = Logic.IV(c, "hidden") = 1
+End
+
+Public Sub btnCatNew_Click()
+  iEditCat = 0
+  txtCatName.Text = ""
+  SetComboId(cmbCatParent, aParentIds, 0)
+  chkCatHidden.Value = False
+  txtCatName.SetFocus()
+End
+
+Public Sub btnCatSave_Click()
+  Dim c As New Collection
+  c["id"] = iEditCat
+  c["name"] = txtCatName.Text
+  c["parent_id"] = ComboId(cmbCatParent, aParentIds)
+  c["kind"] = cmbCatKind.Text
+  c["hidden"] = If(chkCatHidden.Value, 1, 0)
+  Dim iSaved As Integer = Logic.SaveCategory(c)
+  If iSaved < 0 Then
+    Message.Warning(Logic.LastError)
+    Return
+  Endif
+  iEditCat = iSaved
+  RefreshAll()
+  Status("Category saved: " & Logic.CategoryDisplay(iSaved))
+End
+
+Public Sub btnCatDelete_Click()
+  Dim i As Integer = tvCategories.Row
+  If i < 0 Or i >= aCatRowIds.Count Then
+    Message.Info("Click a category row first.")
+    Return
+  Endif
+  If Message.Question("Delete this category?", "Delete",
+                      "Cancel") <> 1 Then Return
+  If Not Logic.DeleteCategory(aCatRowIds[i]) Then
+    Message.Warning(Logic.LastError)
+    Return
+  Endif
+  iEditCat = 0
+  RefreshAll()
+  Status("Category deleted.")
+End
+
+' ------------------------------------------------------------------ menus
+Public Sub mnuOpenDb_Click()
+  Dialog.Title = "Open MoneyDesk database"
+  Dialog.Filter = ["*.db", "MoneyDesk databases (*.db)", "*.*", "All files"]
+  If Dialog.OpenFile() Then Return
+  Dim sErr As String = Data.OpenDb(Dialog.Path)
+  If sErr <> "" Then
+    Message.Error(sErr)
+    Return
+  Endif
+  iEditTxn = 0
+  iEditSched = 0
+  iEditAcct = 0
+  iEditCat = 0
+  aImportRows = New Variant[]
+  RefreshAll()
+  Status("Opened " & Data.DbPath)
+End
+
+Public Sub mnuBackup_Click()
+  DoBackup()
+End
+
+Public Sub mnuExit_Click()
+  Quit
+End
+
+Public Sub mnuAbout_Click()
+  Message.Info(
+    "MoneyDesk 1.0.1\n\n" &
+    "Your money, on your desktop - not in someone else's cloud.\n" &
+    "Offline personal finance: accounts, register, splits,\n" &
+    "transfers, scheduled bills, budgets, reports, reconcile,\n" &
+    "and CSV/QIF/OFX import. No cloud, no subscription; your\n" &
+    "data is one SQLite file on your own machine, shared with\n" &
+    "the Windows version.\n\n" &
+    "Authors: Brett Bensley and Mark Bensley\n\n" &
+    "Dual-licensed under MIT and Apache-2.0.\n\n" &
+    "Support the effort: contributions via Venmo @Brett-Bensley-2,\n" &
+    "or PayPal https://www.paypal.me/BrettBensley\n" &
+    "or bdbensley@gmail.com.\n\n" &
+    "Database: " & Data.DbPath & TermsText())
+End
+
+Private Function TermsText() As String
+  Return "\n\nTERMS OF USE, DISCLAIMER, AND LIMITATION OF LIABILITY\n\n" &
+    "1. Acceptance. By installing, copying, or using MoneyDesk, you accept these terms. If you do not accept them, do not use the program. These terms apply to every copy, including copies you share with others, so pass them along with the program. MoneyDesk's source code is dual-licensed under the MIT License and the Apache License, Version 2.0 (see LICENSE-MIT and LICENSE-APACHE); those licenses govern your rights in the source code, and these terms supplement them for use of the program and do not limit any rights the licenses grant you. If these terms and a license conflict as to the source code, the license governs.\n\n" &
+    "2. Provided \"as is\" - no warranty. MoneyDesk is provided \"as is\" and \"as available,\" free of charge, with no warranty of any kind, express or implied, including any implied warranty of merchantability, fitness for a particular purpose, accuracy, or non-infringement. The authors do not promise that the program is error-free, that it will meet your needs, that it will work with your computer, printer, saw, or other equipment or services, or that defects will be corrected. Software can contain mistakes even after careful testing, and you use it at your own risk.\n\n" &
+    "3. Verify before you rely on it. You are responsible for checking everything the program calculates or records before you rely on it: account balances, transactions, categories, splits and transfers, scheduled bills and deposits, budgets, reconciliation figures, imported bank-file entries, and every report, including any figures you use for taxes. Imported files can contain duplicates or entries the program reads differently than your bank intended; review imports before accepting them, and confirm balances and tax figures against your bank statements and your own records.\n\n" &
+    "4. Backups are your responsibility. Back up your data file regularly, keep copies somewhere other than the computer the program runs on (for example a USB flash drive or another computer), and test that a backup actually restores before you need it. A backup you have never tested may not save you. The authors are not responsible for lost, corrupted, or overwritten data, however it happens - program error, computer or drive failure, power loss, theft, accident, or misuse. If losing the data would hurt you, your backup routine is the protection, not this program.\n\n" &
+    "5. Security and passwords. You are responsible for who can reach the computer and the data file. The data file holds your financial records and has no password of its own; keep the computer, the data file, and every backup private and protected with your own passwords and physical security. Anyone who can open the data file can read and change it.\n\n" &
+    "6. Proper use. Use the program only for lawful purposes and only with data you have the right to hold. Do not use it to defraud anyone, evade taxes, or misrepresent your finances. You are responsible for your own records, filings, and dealings with your bank and tax authorities, and for complying with the laws that apply to you, including tax and privacy laws.\n\n" &
+    "7. No professional advice. MoneyDesk is a record-keeping tool, not an accountant, tax advisor, lawyer, or other professional. Nothing in the program, its manual, or its reports is tax, accounting, legal, or other professional advice. For advice about your situation, consult a qualified professional.\n\n" &
+    "8. Limitation of liability. To the fullest extent permitted by law, the authors (Brett Bensley and Mark Bensley) and Bensley Computers are not liable for any damages arising from the use of, or inability to use, this program - including lost profits, lost or corrupted data, overdraft or late fees, tax penalties or interest, amounts owed to or by others, or any indirect, incidental, consequential, or punitive damages - even if advised such damages were possible. If liability cannot be excluded entirely, it is limited to the amount you paid for the program, which may be nothing. Some places do not allow certain warranty exclusions or liability limits, so parts of these terms may not apply to you; the rest still applies.\n\n" &
+    "9. Support and updates. Support, fixes, and updates are offered, if at all, as a courtesy and may be changed or stopped at any time. Voluntary contributions toward the effort do not create a warranty, a support contract, or any other obligation.\n\n" &
+    "10. About these terms. These terms are written in plain English to state clearly who bears which risk; they are not legal advice and do not guarantee any particular legal outcome. If you need terms reviewed for your business, or if any part of these terms is unclear, consult your own attorney.\n\n"
+End

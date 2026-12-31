@@ -1,0 +1,31 @@
+' Gambas class file
+' MoneyDesk — Copyright (c) 2026 Brett Bensley and Mark Bensley.
+' Dual-licensed under the MIT License and the Apache License, Version 2.0.
+' FPrompt - small generic prompt dialog (label + text box).
+' Usage: Dim f As New FPrompt; f.Setup("Name:", "default");
+'        f.ShowModal(); If f.Accepted Then ... f.Value
+
+Public Value As String = ""
+Public Accepted As Boolean = False
+
+Public Sub Setup(sPrompt As String, sDefault As String, Optional sTitle As String = "MoneyDesk")
+  Me.Text = sTitle
+  lblPrompt.Text = sPrompt
+  txtValue.Text = sDefault
+End
+
+Public Sub Form_Open()
+  txtValue.SetFocus()
+  txtValue.SelectAll()
+End
+
+Public Sub btnOK_Click()
+  Value = txtValue.Text
+  Accepted = True
+  Me.Close()
+End
+
+Public Sub btnCancel_Click()
+  Accepted = False
+  Me.Close()
+End

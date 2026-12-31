@@ -1,0 +1,599 @@
+' Gambas module file
+' MoneyDesk — Copyright (c) 2026 Brett Bensley and Mark Bensley.
+' Dual-licensed under the MIT License and the Apache License, Version 2.0.
+' MTest - headless tests for Data.module + Logic.module.
+' Expected values are hand-computed in the comments (independent of
+' the program). Run from the moneydesk folder:
+'   cp .src/Data.module .src/Logic.module tests/.src/
+'   gbc3 tests && gbx3 tests
+' Test databases are written to /tmp. Exit code 0 = all pass.
+'
+' Main dataset (cents):
+'   Checking opening 100000 on 2026-01-01, Savings 500000,
+'   Card -20000 (owed).
+'   Jan checking: +300000 salary, -120000 rent, -10000 groceries,
+'     -9000 split (groceries -6000, shopping -3000),
+'     -50000 transfer to savings, -4000 dining,
+'     -10000 transfer to card  => Jan-end 197000
+'   Feb checking: +300000 salary, -12000 groceries => 485000
+'   Savings: 500000 + 50000 transfer + 1000 interest = 551000
+'   Card: -20000 -15000 shopping +10000 payment = -25000
+'   Net worth = 485000 + 551000 - 25000 = 1011000
+
+Private iPass As Integer = 0
+Private iFail As Integer = 0
+
+Private Sub Check(bCond As Boolean, sName As String)
+  If bCond Then
+    iPass += 1
+  Else
+    iFail += 1
+    Print "FAIL: " & sName
+  Endif
+End
+
+Private Sub CheckNum(iGot As Long, iWant As Long, sName As String)
+  If iGot = iWant Then
+    iPass += 1
+  Else
+    iFail += 1
+    Print "FAIL: " & sName & " got " & Str(iGot) & " want " & Str(iWant)
+  Endif
+End
+
+Private Sub CheckStr(sGot As String, sWant As String, sName As String)
+  If sGot = sWant Then
+    iPass += 1
+  Else
+    iFail += 1
+    Print "FAIL: " & sName & " got '" & sGot & "' want '" & sWant & "'"
+  Endif
+End
+
+Private Function MkAccount(sName As String, sAcctType As String, iOpening As Long) As Integer
+  Dim c As New Collection
+  c["id"] = 0
+  c["name"] = sName
+  c["type"] = sAcctType
+  c["institution"] = ""
+  c["opening_cents"] = iOpening
+  c["opening_date"] = "2026-01-01"
+  c["closed"] = 0
+  c["note"] = ""
+  Return Logic.SaveAccount(c)
+End
+
+Private Function MkTxn(iAccount As Integer, sDate As String, sPayee As String, sCategory As String, iCents As Long) As Integer
+  Dim c As New Collection
+  c["id"] = 0
+  c["account_id"] = iAccount
+  c["date"] = sDate
+  c["payee"] = sPayee
+  c["category_id"] = Logic.CategoryIdByDisplay(sCategory)
+  c["memo"] = ""
+  c["amount_cents"] = iCents
+  c["check_number"] = ""
+  c["status"] = ""
+  Return Logic.SaveTransaction(c)
+End
+
+Private Function MkSched(sName As String, iAccount As Integer, iCents As Long, sFreq As String, sNext As String, sEnd As String) As Integer
+  Dim c As New Collection
+  c["id"] = 0
+  c["name"] = sName
+  c["account_id"] = iAccount
+  c["payee"] = sName
+  c["category_id"] = 0
+  c["amount_cents"] = iCents
+  c["memo"] = ""
+  c["frequency"] = sFreq
+  c["next_date"] = sNext
+  c["end_date"] = sEnd
+  c["active"] = 1
+  Return Logic.SaveScheduled(c)
+End
+
+Private Function FindRow(aRows As Variant[], sKey As String, sValue As String) As Collection
+  Dim c As Collection
+  For Each c In aRows
+    If Logic.SV(c, sKey) = sValue Then Return c
+  Next
+  Return Null
+End
+
+Public Sub Main()
+  Dim sDb As String = "/tmp/moneydesk-test.db"
+  If Exist(sDb) Then Kill sDb
+  CheckStr(Data.OpenDb(sDb), "", "open new db (dashed name)")
+
+  ' --- schema per shared spec
+  CheckNum(CLong(Val(CStr(Data.Scalar("PRAGMA user_version")))), 1,
+           "user_version=1")
+  CheckNum(CLong(Val(CStr(Data.Scalar(
+    "SELECT COUNT(*) FROM sqlite_master WHERE type='table' AND name IN " &
+    "('_meta','accounts','categories','payees','transactions','splits'," &
+    "'scheduled','budgets','settings')")))), 9, "9 schema tables")
+  CheckStr(Data.GetMeta("app"), "MoneyDesk", "_meta app")
+  CheckStr(Data.GetMeta("schema"), "1", "_meta schema")
+  CheckNum(Logic.ListAccounts().Count, 0, "real db starts clean (no accounts)")
+
+  ' --- seeded categories: 3 income + 12 expense parents + 8 children
+  CheckNum(Logic.ListCategories().Count, 23, "23 seeded categories")
+  CheckStr(Logic.CategoryDisplay(Logic.CategoryIdByDisplay("Food:Groceries")),
+           "Food:Groceries", "parent:child display")
+  Check(Logic.CategoryIdByDisplay("Housing:Utilities") > 0, "utilities seeded")
+  Check(Logic.CategoryIdByDisplay("Salary") > 0, "salary seeded")
+  ' reopening must not reseed
+  Data.CloseDb()
+  CheckStr(Data.OpenDb(sDb), "", "reopen db")
+  CheckNum(Logic.ListCategories().Count, 23, "no reseed on reopen")
+
+    ' --- money and date helpers
+  CheckNum(Logic.ParseMoneyCents("$1,234.56"), 123456, "parse $1,234.56")
+  CheckNum(Logic.ParseMoneyCents("(12.34)"), -1234, "parse (12.34)")
+  CheckNum(Logic.ParseMoneyCents("12.345"), 1235, "parse rounds half up")
+  CheckNum(Logic.ParseMoneyCents("-7"), -700, "parse -7")
+  Logic.ParseMoneyCents("abc")
+  Check(Not Logic.ParseOk, "parse abc refused")
+  CheckStr(Logic.FormatMoney(-123456), "-$1,234.56", "format money")
+  CheckStr(Logic.FormatMoney(0), "$0.00", "format zero")
+  CheckStr(Logic.FormatMoneyPlain(5), "0.05", "format plain")
+  CheckStr(Logic.AddDaysIso("2026-02-28", 1), "2026-03-01", "add days")
+  CheckStr(Logic.AddDaysIso("2024-02-28", 1), "2024-02-29", "leap day")
+  CheckNum(Logic.DaysBetween("2026-01-01", "2026-03-01"), 59, "days between")
+  CheckStr(Logic.ParseDateFlexible("3/4/2026"), "2026-03-04", "parse M/D/YYYY")
+  CheckStr(Logic.ParseDateFlexible("20260304"), "2026-03-04", "parse YYYYMMDD")
+  Check(Not Logic.IsIsoDate("2026-02-30"), "Feb 30 refused")
+
+    ' --- accounts
+  Dim iChecking As Integer = MkAccount("Checking", "checking", 100000)
+  Dim iSavings As Integer = MkAccount("Savings", "savings", 500000)
+  Dim iCard As Integer = MkAccount("Visa", "creditcard", -20000)
+  Check(iChecking > 0 And iSavings > 0 And iCard > 0, "accounts created")
+  Check(MkAccount("Bad", "mattress", 0) < 0, "bad account type refused")
+  Check(Logic.IsLiabilityType("creditcard"), "card is liability")
+  Check(Not Logic.IsLiabilityType("checking"), "checking is not liability")
+
+    ' --- transactions
+  Dim iSalaryJan As Integer = MkTxn(iChecking, "2026-01-05", "Acme Payroll",
+                                    "Salary", 300000)
+  Dim iRentJan As Integer = MkTxn(iChecking, "2026-01-06",
+                                  "Maple Street Properties",
+                                  "Housing:Rent/Mortgage", -120000)
+  Dim iGrocJan As Integer = MkTxn(iChecking, "2026-01-10", "Fresh Market",
+                                  "Food:Groceries", -10000)
+  Check(iSalaryJan > 0 And iRentJan > 0 And iGrocJan > 0, "txns created")
+  Check(MkTxn(iChecking, "2026-13-01", "X", "Salary", 100) < 0,
+        "bad date refused")
+
+  ' split with wrong sum refused, then the real split
+  Dim cSplit As New Collection
+  cSplit["id"] = 0
+  cSplit["account_id"] = iChecking
+  cSplit["date"] = "2026-01-12"
+  cSplit["payee"] = "SuperMart"
+  cSplit["category_id"] = 0
+  cSplit["memo"] = ""
+  cSplit["amount_cents"] = CLong(-9000)
+  cSplit["check_number"] = ""
+  cSplit["status"] = ""
+  Dim aBad As New Variant[]
+  Dim cBad As New Collection
+  cBad["category_id"] = Logic.CategoryIdByDisplay("Food:Groceries")
+  cBad["memo"] = ""
+  cBad["amount_cents"] = CLong(-6000)
+  aBad.Add(cBad)
+  Check(Logic.SaveTransaction(cSplit, aBad) < 0, "split sum mismatch refused")
+  Dim aSplits As New Variant[]
+  aSplits.Add(cBad)
+  Dim cSp2 As New Collection
+  cSp2["category_id"] = Logic.CategoryIdByDisplay("Shopping")
+  cSp2["memo"] = "Household"
+  cSp2["amount_cents"] = CLong(-3000)
+  aSplits.Add(cSp2)
+  Dim iSplitTxn As Integer = Logic.SaveTransaction(cSplit, aSplits)
+  Check(iSplitTxn > 0, "split txn saved")
+  CheckNum(Logic.IV(Logic.GetTransaction(iSplitTxn), "category_id"), 0,
+           "split txn category is NULL")
+  CheckNum(Logic.GetSplits(iSplitTxn).Count, 2, "two splits stored")
+
+  ' transfers and the rest of the dataset
+  Dim iTransferSave As Integer = Logic.CreateTransfer(
+    iChecking, iSavings, "2026-01-15", 50000, "Save")
+  Check(iTransferSave > 0, "transfer to savings")
+  Check(Logic.CreateTransfer(iChecking, iChecking, "2026-01-15", 100, "") < 0,
+        "same-account transfer refused")
+  Check(Logic.CreateTransfer(iChecking, iSavings, "2026-01-15", -100, "") < 0,
+        "negative transfer refused")
+  MkTxn(iChecking, "2026-01-20", "Luigi's Pizza", "Food:Dining Out", -4000)
+  MkTxn(iCard, "2026-01-08", "Department Store", "Shopping", -15000)
+  Dim iTransferCard As Integer = Logic.CreateTransfer(
+    iChecking, iCard, "2026-01-25", 10000, "Card payment")
+  MkTxn(iSavings, "2026-01-31", "First Bank", "Interest", 1000)
+  MkTxn(iChecking, "2026-02-05", "Acme Payroll", "Salary", 300000)
+  MkTxn(iChecking, "2026-02-10", "Fresh Market", "Food:Groceries", -12000)
+
+    ' --- balances, running balance, net worth (hand-computed above)
+  CheckNum(Logic.AccountBalance(iChecking), 485000, "checking balance")
+  CheckNum(Logic.AccountBalance(iSavings), 551000, "savings balance")
+  CheckNum(Logic.AccountBalance(iCard), -25000, "card balance owed")
+  CheckNum(Logic.NetWorth(), 1011000, "net worth")
+  CheckNum(Logic.AccountBalance(iChecking, "2026-01-31"), 197000,
+           "checking balance as of Jan 31")
+  CheckNum(Logic.AccountBalance(iChecking, "2025-12-31"), 0,
+           "opening excluded before opening date")
+  Dim aReg As Variant[] = Logic.ListRegister(iChecking)
+  CheckNum(Logic.LV(aReg[1], "running_cents"), 280000,
+           "running balance after rent")
+  CheckNum(Logic.LV(aReg[aReg.Count - 1], "running_cents"), 485000,
+           "running balance ends at balance")
+  Dim aSearch As Variant[] = Logic.ListRegister(iChecking, "fresh")
+  CheckNum(aSearch.Count, 2, "register search finds Fresh Market twice")
+  CheckNum(Logic.LV(aSearch[1], "running_cents"), 485000,
+           "search keeps true running balance")
+
+  ' --- payee last category
+  CheckNum(Logic.PayeeLastCategory("Fresh Market"),
+           Logic.CategoryIdByDisplay("Food:Groceries"),
+           "payee remembers last category")
+
+  ' --- edit then delete a transaction (balance moves and returns)
+  Dim iMisc As Integer = MkTxn(iChecking, "2026-02-12", "Misc Shop",
+                               "Miscellaneous", -1000)
+  Dim cMisc As Collection = Logic.GetTransaction(iMisc)
+  cMisc["amount_cents"] = CLong(-1500)
+  Check(Logic.SaveTransaction(cMisc) > 0, "edit transaction")
+  CheckNum(Logic.AccountBalance(iChecking), 483500, "balance after edit")
+  Check(Logic.DeleteTransaction(iMisc), "delete transaction")
+  CheckNum(Logic.AccountBalance(iChecking), 485000, "balance restored")
+
+  ' --- transfer edit mirrors, net worth unchanged; delete removes both
+  Check(Logic.EditTransfer(iTransferSave, "2026-01-16", 60000, "Save more") > 0,
+        "edit transfer")
+  CheckNum(Logic.AccountBalance(iChecking), 475000, "checking after transfer edit")
+  CheckNum(Logic.AccountBalance(iSavings), 561000, "savings after transfer edit")
+  CheckNum(Logic.NetWorth(), 1011000, "net worth unchanged by transfer edit")
+  Check(Logic.EditTransfer(iTransferSave, "2026-01-15", 50000, "Save") > 0,
+        "transfer edited back")
+  Check(Logic.DeleteTransaction(iTransferCard), "delete transfer side")
+  CheckNum(Logic.AccountBalance(iCard), -35000, "card after transfer delete")
+  CheckNum(Logic.AccountBalance(iChecking), 495000,
+           "checking after transfer delete")
+  iTransferCard = Logic.CreateTransfer(iChecking, iCard, "2026-01-25",
+                                       10000, "Card payment")
+  CheckNum(Logic.AccountBalance(iChecking), 485000, "transfer recreated")
+
+  ' --- category rules
+  Dim cCat As New Collection
+  cCat["id"] = 0
+  cCat["name"] = "Groceries"
+  cCat["parent_id"] = Logic.CategoryIdByDisplay("Food")
+  cCat["kind"] = "expense"
+  cCat["hidden"] = 0
+  Check(Logic.SaveCategory(cCat) < 0, "duplicate category refused")
+  cCat["name"] = "Bonus"
+  cCat["kind"] = "income"
+  Check(Logic.SaveCategory(cCat) < 0, "child kind mismatch refused")
+  Check(Not Logic.DeleteCategory(Logic.CategoryIdByDisplay("Food:Groceries")),
+        "used category delete refused")
+  Check(Logic.DeleteCategory(Logic.CategoryIdByDisplay("Education")),
+        "unused category deleted")
+  Check(Not Logic.DeleteAccount(iChecking), "account with txns delete refused")
+  Dim iTemp As Integer = MkAccount("Temp", "cash", 0)
+  Check(Logic.DeleteAccount(iTemp), "empty account deleted")
+
+  ' --- scheduled advance, enter, skip, end date
+  CheckStr(Logic.AdvanceDate("2026-01-31", "monthly"), "2026-02-28",
+           "Jan 31 monthly clamps to Feb 28")
+  CheckStr(Logic.AdvanceDate("2024-01-31", "monthly"), "2024-02-29",
+           "Jan 31 monthly clamps to Feb 29 in leap year")
+  CheckStr(Logic.AdvanceDate("2026-01-31", "quarterly"), "2026-04-30",
+           "quarterly clamps")
+  CheckStr(Logic.AdvanceDate("2026-03-01", "weekly"), "2026-03-08", "weekly")
+  CheckStr(Logic.AdvanceDate("2026-03-01", "biweekly"), "2026-03-15", "biweekly")
+  CheckStr(Logic.AdvanceDate("2024-02-29", "yearly"), "2025-02-28",
+           "yearly leap clamp")
+
+  Dim iElectric As Integer = MkSched("Electric", iChecking, -9000,
+                                     "monthly", "2026-03-10", "")
+  Dim iEntered As Integer = Logic.EnterScheduled(iElectric)
+  Check(iEntered > 0, "enter scheduled creates transaction")
+  CheckNum(Logic.AccountBalance(iChecking), 476000, "balance after enter")
+  CheckStr(Logic.SV(Logic.GetScheduled(iElectric), "next_date"), "2026-04-10",
+           "enter advances next date")
+  Logic.DeleteTransaction(iEntered)
+  CheckStr(Logic.SkipScheduled(iElectric), "2026-05-10", "skip advances only")
+  CheckNum(Logic.AccountBalance(iChecking), 485000, "skip leaves balance")
+
+  Dim iGym As Integer = MkSched("Gym", iChecking, -3000, "monthly",
+                                "2026-03-15", "2026-03-31")
+  Dim iGymTxn As Integer = Logic.EnterScheduled(iGym)
+  CheckNum(Logic.IV(Logic.GetScheduled(iGym), "active"), 0,
+           "past end date deactivates")
+  Logic.DeleteTransaction(iGymTxn)
+
+  ' --- due list and forecast (today = 2026-03-01)
+  MkSched("Overdue bill", iChecking, -2000, "monthly", "2026-02-25", "")
+  MkSched("Paycheck", iChecking, 300000, "biweekly", "2026-03-06", "")
+  MkSched("Later bill", iChecking, -5000, "monthly", "2026-03-09", "")
+  Dim aDue As Variant[] = Logic.DueList("2026-03-01")
+  CheckNum(aDue.Count, 2, "due list: overdue + within 7 days")
+  CheckNum(Logic.IV(aDue[0], "overdue"), 1, "overdue flagged")
+  CheckStr(Logic.SV(aDue[0], "name"), "Overdue bill", "overdue first")
+  CheckNum(Logic.IV(aDue[1], "overdue"), 0, "paycheck not overdue")
+  ' 30d: 485000 -2000x2 (2/25,3/25) +300000x2 (3/6,3/20) -5000 = 1076000
+  CheckNum(Logic.Forecast(iChecking, 30, "2026-03-01"), 1076000,
+           "forecast checking 30 days")
+  ' 90d: 485000 -2000x4 +300000x7 -5000x3 -9000 (electric 5/10) = 2553000
+  CheckNum(Logic.Forecast(iChecking, 90, "2026-03-01"), 2553000,
+           "forecast checking 90 days")
+  CheckNum(Logic.Forecast(0, 30, "2026-03-01"), 1602000,
+           "forecast all accounts 30 days")
+
+  ' --- budgets
+  Logic.SetBudget(Logic.CategoryIdByDisplay("Food:Groceries"), "", 20000)
+  Logic.SetBudget(Logic.CategoryIdByDisplay("Food:Groceries"), "2026-01", 15000)
+  Logic.SetBudget(Logic.CategoryIdByDisplay("Food"), "", 30000)
+  Logic.SetBudget(Logic.CategoryIdByDisplay("Salary"), "", 300000)
+  Dim aBudgetJan As Variant[] = Logic.BudgetVsActual("2026-01")
+  Dim cRow As Collection = FindRow(aBudgetJan, "display", "Food:Groceries")
+  Check(cRow <> Null, "budget row groceries Jan")
+  CheckNum(Logic.LV(cRow, "planned_cents"), 15000, "month override wins")
+  CheckNum(Logic.LV(cRow, "actual_cents"), 16000,
+           "groceries actual incl split (10000+6000)")
+  CheckNum(Logic.LV(cRow, "over_under_cents"), -1000, "over budget by 1000")
+  cRow = FindRow(aBudgetJan, "display", "Food")
+  CheckNum(Logic.LV(cRow, "actual_cents"), 20000,
+           "parent actual includes children (16000+4000)")
+  CheckNum(Logic.LV(cRow, "over_under_cents"), 10000, "food under budget")
+  cRow = FindRow(aBudgetJan, "display", "Salary")
+  CheckNum(Logic.LV(cRow, "actual_cents"), 300000, "salary actual")
+  cRow = FindRow(aBudgetJan, "display", "Shopping")
+  CheckNum(Logic.LV(cRow, "actual_cents"), 18000,
+           "shopping actual incl split and card (3000+15000)")
+  Dim aBudgetFeb As Variant[] = Logic.BudgetVsActual("2026-02")
+  cRow = FindRow(aBudgetFeb, "display", "Food:Groceries")
+  CheckNum(Logic.LV(cRow, "planned_cents"), 20000, "default budget in Feb")
+  CheckNum(Logic.LV(cRow, "actual_cents"), 12000, "groceries actual Feb")
+  CheckNum(Logic.LV(cRow, "over_under_cents"), 8000, "under budget Feb")
+
+  ' --- reports
+  Dim aByCat As Variant[] = Logic.ReportByCategory("2026-01-01", "2026-01-31",
+                                                   False)
+  CheckStr(Logic.SV(aByCat[0], "display"), "Housing:Rent/Mortgage",
+           "biggest category first")
+  CheckNum(Logic.LV(aByCat[0], "total_cents"), 120000, "rent total")
+  cRow = FindRow(aByCat, "display", "Food:Groceries")
+  CheckNum(Logic.LV(cRow, "total_cents"), 16000, "groceries report incl split")
+  CheckNum(Logic.IV(cRow, "count"), 2, "groceries report count")
+  Dim aRollup As Variant[] = Logic.ReportByCategory("2026-01-01", "2026-01-31",
+                                                    True)
+  cRow = FindRow(aRollup, "display", "Food")
+  CheckNum(Logic.LV(cRow, "total_cents"), 20000, "rollup food total")
+  Check(FindRow(aRollup, "display", "Food:Groceries") = Null,
+        "rollup hides children")
+  Dim aByPayee As Variant[] = Logic.ReportByPayee("2026-01-01", "2026-01-31")
+  cRow = FindRow(aByPayee, "payee", "Acme Payroll")
+  CheckNum(Logic.LV(cRow, "total_cents"), 300000, "payee total salary")
+  Check(FindRow(aByPayee, "payee", "Transfer to Savings") = Null,
+        "transfers excluded from payee report")
+  Dim aIncExp As Variant[] = Logic.ReportIncomeVsExpense("2026-01-01",
+                                                         "2026-02-28")
+  CheckNum(aIncExp.Count, 2, "income-expense two months")
+  CheckNum(Logic.LV(aIncExp[0], "income_cents"), 301000,
+           "Jan income 300000+1000 interest")
+  CheckNum(Logic.LV(aIncExp[0], "expense_cents"), 158000, "Jan expenses")
+  CheckNum(Logic.LV(aIncExp[0], "net_cents"), 143000, "Jan net")
+  CheckNum(Logic.LV(aIncExp[1], "net_cents"), 288000, "Feb net")
+  Dim aSeries As Variant[] = Logic.NetWorthSeries("2025-12", "2026-02")
+  CheckNum(aSeries.Count, 3, "net worth series three months")
+  CheckNum(Logic.LV(aSeries[0], "net_worth_cents"), 0, "Dec net worth zero")
+  CheckNum(Logic.LV(aSeries[1], "net_worth_cents"), 723000, "Jan net worth")
+  CheckNum(Logic.LV(aSeries[2], "net_worth_cents"), 1011000, "Feb net worth")
+  Check(InStr(Logic.ReportText("category", "2026-01-01", "2026-01-31"),
+              "Total spending") > 0, "report text has total")
+  Check(InStr(Logic.ReportCsv("category", "2026-01-01", "2026-01-31"),
+              "Food:Groceries,160.00,2") > 0, "report csv groceries line")
+
+  ' refund: report spend drops, budget actual (negatives only) does not
+  Dim iRefund As Integer = MkTxn(iChecking, "2026-02-20", "Fresh Market",
+                                 "Food:Groceries", 2000)
+  aByCat = Logic.ReportByCategory("2026-02-01", "2026-02-28", False)
+  cRow = FindRow(aByCat, "display", "Food:Groceries")
+  CheckNum(Logic.LV(cRow, "total_cents"), 10000,
+           "refund reduces report spend (12000-2000)")
+  aBudgetFeb = Logic.BudgetVsActual("2026-02")
+  cRow = FindRow(aBudgetFeb, "display", "Food:Groceries")
+  CheckNum(Logic.LV(cRow, "actual_cents"), 12000,
+           "budget actual counts negatives only")
+  Logic.DeleteTransaction(iRefund)
+
+  ' --- reconcile
+  CheckStr(Logic.ToggleCleared(iSalaryJan), "C", "toggle cleared on")
+  Logic.ToggleCleared(iRentJan)
+  Logic.ToggleCleared(iGrocJan)
+  Dim cRec As Collection = Logic.ReconcileInfo(iChecking, "2026-01-31", 270000)
+  CheckNum(Logic.LV(cRec, "cleared_cents"), 270000,
+           "cleared balance 100000+300000-120000-10000")
+  CheckNum(Logic.LV(cRec, "difference_cents"), 0, "reconciled to zero")
+  cRec = Logic.ReconcileInfo(iChecking, "2026-01-31", 275000)
+  CheckNum(Logic.LV(cRec, "difference_cents"), 5000, "difference shown")
+  CheckNum(Logic.MarkReconciled(iChecking, "2026-01-31"), 3,
+           "three marked reconciled")
+  CheckStr(Logic.SV(Logic.GetTransaction(iSalaryJan), "status"), "R",
+           "status R after reconcile")
+  CheckStr(Logic.ToggleCleared(iSalaryJan), "R", "reconciled stays reconciled")
+
+      ' --- import: CSV signed amount
+  Dim sCsv As String = "Date,Payee,Amount,Memo,Check\n" &
+    "2026-03-01,Coffee Shop,-4.50,Latte,\n" &
+    "03/02/2026,\"Store, Inc.\",-20.00,,\n" &
+    "2026-03-03,Employer,1000.00,Pay,\n"
+  Dim aRows As Variant[] = Logic.ParseCsv(sCsv)
+  CheckNum(aRows.Count, 3, "csv rows parsed")
+  CheckNum(Logic.LV(aRows[0], "amount_cents"), -450, "csv amount -4.50")
+  CheckStr(Logic.SV(aRows[1], "payee"), "Store, Inc.", "csv quoted payee")
+  CheckStr(Logic.SV(aRows[1], "date"), "2026-03-02", "csv M/D/YYYY date")
+  CheckNum(Logic.LV(aRows[2], "amount_cents"), 100000, "csv credit amount")
+
+  ' --- import: CSV debit/credit pair
+  Dim sCsv2 As String = "Date,Description,Debit,Credit\n" &
+    "2026-03-04,Utility Co,80.00,\n" &
+    "2026-03-05,Refund,,15.25\n"
+  aRows = Logic.ParseCsv(sCsv2)
+  CheckNum(aRows.Count, 2, "debit/credit rows")
+  CheckNum(Logic.LV(aRows[0], "amount_cents"), -8000, "debit is money out")
+  CheckNum(Logic.LV(aRows[1], "amount_cents"), 1525, "credit is money in")
+
+  ' --- import: explicit mapping (amount first)
+  Dim cMap As New Collection
+  cMap["date"] = 1
+  cMap["payee"] = 2
+  cMap["amount"] = 0
+  cMap["debit"] = -1
+  cMap["credit"] = -1
+  cMap["memo"] = -1
+  cMap["check"] = -1
+  cMap["category"] = -1
+  aRows = Logic.ParseCsv("Amt,When,Who\n-9.99,2026-03-06,Bookstore\n", cMap)
+  CheckNum(aRows.Count, 1, "explicit mapping row")
+  CheckNum(Logic.LV(aRows[0], "amount_cents"), -999, "explicit mapping amount")
+
+    ' --- import: bank CSV variants (Brett, 2026-12-30)
+  aRows = Logic.ParseCsv(
+    "Posted Date,Merchant,Withdrawal Amount,Deposit Amount,Balance\n" &
+    "12/01/2026,Coffee Shop,4.50,,100.00\n" &
+    "12/02/2026,Employer,,2000.00,2100.00\n")
+  CheckNum(aRows.Count, 2, "csv withdrawal/deposit rows")
+  CheckNum(Logic.LV(aRows[0], "amount_cents"), -450,
+           "csv withdrawal is money out")
+  aRows = Logic.ParseCsv(
+    "Transaction Date,Details,Money Out,Money In\n" &
+    "2026-12-01,Utility,80.00,\n2026-12-02,Refund,,15.25\n")
+  CheckNum(aRows.Count, 2, "csv money out/in rows")
+  aRows = Logic.ParseCsv("12/01/2026,Coffee Shop,-4.50\n" &
+                         "12/02/2026,Employer,2000.00\n")
+  CheckNum(aRows.Count, 2, "csv no header rows")
+  CheckNum(Logic.LV(aRows[0], "amount_cents"), -450,
+           "csv no header amount")
+  aRows = Logic.ParseCsv("Account: Everyday Checking\n" &
+                         "Downloaded: 12/30/2026\n\n" &
+                         "Date,Description,Amount\n" &
+                         "12/01/2026,Coffee Shop,-4.50\n")
+  CheckNum(aRows.Count, 1, "csv preamble rows")
+  aRows = Logic.ParseCsv("Date;Description;Amount\n" &
+                         "12/01/2026;Coffee Shop;-4.50\n")
+  CheckNum(aRows.Count, 1, "csv semicolon rows")
+  aRows = Logic.ParseCsv("Date\tDescription\tAmount\n" &
+                         "12/01/2026\tCoffee Shop\t-4.50\n")
+  CheckNum(aRows.Count, 1, "csv tab rows")
+  aRows = Logic.ParseCsv("Value Date,Narration,Value\n" &
+                         "01-Dec-2026,Coffee Shop,4.50 DR\n" &
+                         "02-Dec-2026,Employer,2000.00 CR\n")
+  CheckNum(aRows.Count, 2, "csv value/narration rows")
+  CheckNum(Logic.LV(aRows[0], "amount_cents"), -450, "csv DR is out")
+  aRows = Logic.ParseCsv("Date,Description,Amount\n" &
+                         "12/01/2026 12:00:00 AM,Coffee Shop,4.50-\n")
+  CheckNum(aRows.Count, 1, "csv datetime rows")
+  CheckNum(Logic.LV(aRows[0], "amount_cents"), -450,
+           "csv trailing minus")
+
+    ' --- import: QIF
+  Dim sQif As String = "!Type:Bank\n" &
+    "D03/06/2026\nT-12.34\nPBookstore\nMNovel\nN101\nLShopping\n^\n" &
+    "D3/7'26\nT500.00\nPEmployer\nLSalary\n^\n"
+  aRows = Logic.ParseQif(sQif)
+  CheckNum(aRows.Count, 2, "qif rows")
+  CheckNum(Logic.LV(aRows[0], "amount_cents"), -1234, "qif amount")
+  CheckStr(Logic.SV(aRows[0], "check_number"), "101", "qif check number")
+  CheckStr(Logic.SV(aRows[0], "category"), "Shopping", "qif category")
+  CheckStr(Logic.SV(aRows[1], "date"), "2026-03-07", "qif M/D'YY date")
+
+  ' --- import: OFX, duplicate detection by FITID, commit
+  Dim sOfx As String = "OFXHEADER:100\n<OFX><BANKMSGSRSV1><STMTTRNRS>" &
+    "<BANKTRANLIST>\n" &
+    "<STMTTRN><TRNTYPE>DEBIT<DTPOSTED>20260308<TRNAMT>-33.10" &
+    "<FITID>ABC123<CHECKNUM>102<NAME>Grocery Mart<MEMO>Weekly</STMTTRN>\n" &
+    "<STMTTRN><TRNTYPE>CREDIT<DTPOSTED>20260309<TRNAMT>2500.00" &
+    "<FITID>DEF456<NAME>Employer</STMTTRN>\n" &
+    "</BANKTRANLIST></STMTTRNRS></BANKMSGSRSV1></OFX>\n"
+  CheckStr(Logic.DetectImportFormat("bank.qfx", sOfx), "ofx", "detect ofx")
+  CheckStr(Logic.DetectImportFormat("bank.qif", sQif), "qif", "detect qif")
+  CheckStr(Logic.DetectImportFormat("bank.csv", sCsv), "csv", "detect csv")
+  aRows = Logic.ParseOfx(sOfx)
+  CheckNum(aRows.Count, 2, "ofx rows")
+  CheckNum(Logic.LV(aRows[0], "amount_cents"), -3310, "ofx amount")
+  CheckStr(Logic.SV(aRows[0], "import_key"), "ABC123", "ofx FITID")
+  CheckStr(Logic.SV(aRows[0], "date"), "2026-03-08", "ofx date")
+  CheckNum(Logic.FlagDuplicates(iChecking, aRows), 0, "no duplicates yet")
+  CheckNum(Logic.CommitImport(iChecking, aRows), 2, "ofx committed")
+  CheckNum(Logic.AccountBalance(iChecking), 485000 - 3310 + 250000,
+           "balance after ofx import")
+  aRows = Logic.ParseOfx(sOfx)
+  CheckNum(Logic.FlagDuplicates(iChecking, aRows), 2,
+           "re-import flagged duplicate by FITID")
+  CheckNum(Logic.CommitImport(iChecking, aRows), 0,
+           "duplicates skipped on commit")
+
+  ' --- duplicate by date+amount+normalized payee
+  aRows = Logic.ParseCsv("Date,Payee,Amount\n" &
+                         "2026-02-10,FRESH  MARKET!,-120.00\n" &
+                         "2026-02-11,Fresh Market,-120.00\n")
+  CheckNum(Logic.FlagDuplicates(iChecking, aRows), 1,
+           "duplicate by date/amount/payee, different date not duplicate")
+
+  ' --- import creates a new category from display name
+  aRows = Logic.ParseCsv("Date,Payee,Amount,Category\n" &
+                         "2026-03-10,Pet Store,-25.00,Pets:Food\n")
+  CheckNum(Logic.CommitImport(iSavings, aRows), 1, "csv with category committed")
+  Check(Logic.CategoryIdByDisplay("Pets:Food") > 0, "import category created")
+
+  ' --- regression 1.0.1: import with no account picked
+  aRows = Logic.ParseCsv("Date,Payee,Amount\n2026-03-12,Store,-1.00\n")
+  CheckNum(Logic.CommitImport(0, aRows), -1,
+           "commit import no account rejected")
+  CheckStr(Logic.LastError, "Pick an account to import into.",
+           "no-account import message")
+  CheckNum(Logic.FlagDuplicates(0, aRows), 0,
+           "flag duplicates no account ok")
+
+      ' --- backup
+  Dim sBackup As String = Data.BackupDb()
+  Check(Exist(sBackup), "backup file exists")
+  Check(InStr(sBackup, "moneydesk-backup-") > 0, "backup name dated")
+  If Exist(sBackup) Then Kill sBackup
+  Data.CloseDb()
+
+    ' --- demo database
+  Dim sDemo As String = "/tmp/moneydesk-demo-test.db"
+  If Exist(sDemo) Then Kill sDemo
+  CheckStr(Data.OpenDb(sDemo), "", "open demo db")
+  CheckStr(Logic.SeedDemo(), "", "seed demo")
+  CheckNum(Logic.ListAccounts().Count, 3, "demo has 3 accounts")
+  Dim aDemoDue As Variant[] = Logic.DueList()
+  Dim bOverdue As Boolean = False
+  Dim cDue As Collection
+  For Each cDue In aDemoDue
+    If Logic.IV(cDue, "overdue") = 1 Then bOverdue = True
+  Next
+  Check(bOverdue, "demo has an overdue scheduled bill flagged")
+  Check(Logic.BudgetVsActual(Logic.MonthOf(Logic.TodayIso())).Count > 0,
+        "demo budgets present")
+  Dim iDemoNet As Long = 0
+  Dim cAcct As Collection
+  For Each cAcct In Logic.ListAccounts()
+    iDemoNet += Logic.AccountBalance(Logic.IV(cAcct, "id"))
+  Next
+  CheckNum(Logic.NetWorth(), iDemoNet, "demo net worth is sum of balances")
+  Dim iReconciled As Integer = CInt(Val(CStr(Data.Scalar(
+    "SELECT COUNT(*) FROM transactions WHERE status='R'"))))
+  Check(iReconciled > 0, "demo has a reconciled month")
+  Dim iSplitRows As Integer = CInt(Val(CStr(Data.Scalar(
+    "SELECT COUNT(*) FROM splits"))))
+  CheckNum(iSplitRows, 2, "demo has a split transaction")
+  Check(Logic.SeedDemo() <> "", "demo seed refused twice")
+  Data.CloseDb()
+
+  Print "MoneyDesk tests: " & Str(iPass) & " passed, " & Str(iFail) & " failed"
+  If iFail > 0 Then Error.Raise(Str(iFail) & " test(s) failed")
+End

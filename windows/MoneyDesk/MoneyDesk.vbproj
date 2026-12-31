@@ -1,0 +1,53 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- MoneyDesk for Windows - Visual Basic .NET, WinForms.
+       Targets .NET Framework 4.8 so the same exe runs on
+       Windows 7 SP1, Windows 10 and Windows 11.
+       SDK-style project: opens in Visual Studio 2019/2022.
+       The ReferenceAssemblies package lets it also compile on
+       machines without the .NET Framework targeting pack.
+       SQLite comes from System.Data.SQLite.Core; its build targets
+       copy the native SQLite.Interop.dll into x86\ and x64\
+       subfolders beside the exe - keep those folders with the exe. -->
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net48</TargetFramework>
+    <!-- RootNamespace intentionally empty: source files declare Namespace MoneyDesk explicitly -->
+    <RootNamespace></RootNamespace>
+    <AssemblyName>MoneyDesk</AssemblyName>
+    <StartupObject>MoneyDesk.Program</StartupObject>
+    <LangVersion>latest</LangVersion>
+    <OptionStrict>On</OptionStrict>
+    <OptionExplicit>On</OptionExplicit>
+    <OptionInfer>On</OptionInfer>
+    <GenerateAssemblyInfo>False</GenerateAssemblyInfo>
+    <Deterministic>True</Deterministic>
+    <!-- No .exe.config in the package (Brett's .cfg rule): the only
+         setting it carried was supportedRuntime; the .NET Framework
+         4.8 requirement is documented in README and MoneyDesk.cfg. -->
+    <GenerateSupportedRuntime>false</GenerateSupportedRuntime>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <Reference Include="System" />
+    <Reference Include="System.Core" />
+    <Reference Include="System.Data" />
+    <Reference Include="System.Drawing" />
+    <Reference Include="System.Windows.Forms" />
+    <Reference Include="System.Xml" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.NETFramework.ReferenceAssemblies.net48" Version="1.0.3">
+      <PrivateAssets>All</PrivateAssets>
+    </PackageReference>
+    <PackageReference Include="System.Data.SQLite.Core" Version="1.0.119" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <None Include="MoneyDesk.cfg">
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+    </None>
+  </ItemGroup>
+
+</Project>

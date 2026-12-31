@@ -1,0 +1,13 @@
+MoneyDesk
+Copyright (c) 2026 Brett Bensley and Mark Bensley
+
+MoneyDesk is dual-licensed under the MIT License and the Apache License,
+Version 2.0. You may use, modify, and distribute it under the terms of
+either license. See LICENSE-MIT and LICENSE-APACHE for the full texts.
+
+Third-party components bundled in the Windows distribution:
+- System.Data.SQLite and SQLite.Interop (SQLite) — public domain /
+  zlib-style licensed components; see https://system.data.sqlite.org/
+  and https://www.sqlite.org/copyright.html
+These components remain under their own licenses and are not covered by
+the MoneyDesk copyright above.

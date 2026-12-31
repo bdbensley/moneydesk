@@ -1,0 +1,5 @@
+bin/
+obj/
+*.user
+*-backup-*.db
+*.gambas

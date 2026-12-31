@@ -1,0 +1,35 @@
+# Gambas Form File 3.0
+
+{ Form Form
+  MoveScaled(0,0,72,30)
+  Text = ("MoneyDesk")
+  Arrangement = Arrange.Vertical
+  Spacing = True
+  Padding = 6
+  { lblPrompt Label
+    MoveScaled(0,0,66,8)
+    Text = ("Value:")
+  }
+  { txtValue TextBox
+    MoveScaled(0,0,66,5)
+    Expand = True
+  }
+  { hbxPromptBtns HBox
+    MoveScaled(0,0,66,6)
+    Spacing = True
+    { panPromptSpacer Panel
+      MoveScaled(0,0,30,6)
+      Expand = True
+    }
+    { btnCancel Button
+      MoveScaled(0,0,18,6)
+      Text = ("Cancel")
+      Cancel = True
+    }
+    { btnOK Button
+      MoveScaled(0,0,18,6)
+      Text = ("OK")
+      Default = True
+    }
+  }
+}
